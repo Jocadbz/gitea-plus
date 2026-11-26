@@ -19,6 +19,11 @@ type Config struct {
 	Gitea struct {
 		BaseURL string `toml:"base_url"`
 	} `toml:"gitea"`
+	OAuth struct {
+		ClientID         string `toml:"client_id"`
+		ClientSecretFile string `toml:"client_secret_file"`
+		SessionKeyFile   string `toml:"session_key_file"`
+	} `toml:"oauth"`
 	Storage struct {
 		Database string `toml:"database"`
 	} `toml:"storage"`
@@ -57,6 +62,11 @@ func (c Config) Validate() error {
 	}
 	if c.Storage.Database == "" || c.Storage.Database == ":memory:" {
 		return fmt.Errorf("storage.database must be a persistent database path")
+	}
+	if c.OAuth.ClientID != "" || c.OAuth.ClientSecretFile != "" || c.OAuth.SessionKeyFile != "" {
+		if c.OAuth.ClientID == "" || c.OAuth.ClientSecretFile == "" || c.OAuth.SessionKeyFile == "" {
+			return fmt.Errorf("oauth requires client_id, client_secret_file and session_key_file")
+		}
 	}
 	return nil
 }

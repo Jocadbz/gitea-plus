@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -77,8 +78,27 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	handler := web.Handler(db, upstream)
+	if c.OAuth.ClientID != "" {
+		secret, err := os.ReadFile(c.OAuth.ClientSecretFile)
+		if err != nil {
+			return errors.New("cannot read OAuth client secret file")
+		}
+		key, err := os.ReadFile(c.OAuth.SessionKeyFile)
+		if err != nil || len(key) != 32 || len(strings.TrimSpace(string(secret))) == 0 {
+			return errors.New("invalid OAuth secret or session key file")
+		}
+		handler, err = web.HandlerWithOAuth(db, upstream, web.OAuthConfig{
+			PublicOrigin: strings.TrimSuffix(c.Server.PublicOrigin, "/"),
+			Upstream:     strings.TrimSuffix(c.Gitea.BaseURL, "/"),
+			ClientID:     c.OAuth.ClientID, ClientSecret: strings.TrimSpace(string(secret)), Key: key,
+		})
+		if err != nil {
+			return err
+		}
+	}
 	srv := &http.Server{
-		Addr: c.Server.Listen, Handler: web.Handler(db, upstream),
+		Addr: c.Server.Listen, Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,

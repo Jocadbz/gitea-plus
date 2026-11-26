@@ -1,0 +1,117 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"gitea-plus/internal/gitea"
+	"gitea-plus/internal/store"
+)
+
+func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
+	var admin atomic.Bool
+	admin.Store(true)
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login/oauth/access_token":
+			if r.Method != http.MethodPost || r.FormValue("code_verifier") == "" || r.FormValue("code") != "valid-code" {
+				t.Error("invalid token request")
+			}
+			_, _ = w.Write([]byte(`{"access_token":"secret-token","token_type":"bearer"}`))
+		case "/api/v1/user":
+			if r.Header.Get("Authorization") != "Bearer secret-token" {
+				t.Error("missing OAuth token")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "login": "alice", "is_admin": admin.Load(), "active": true, "prohibit_login": false})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mock.Close()
+	db, err := store.Open(filepath.Join(t.TempDir(), "auth.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	client, err := gitea.NewPublicClient(mock.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: mock.URL, ClientID: "client", ClientSecret: "secret", Key: make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, httptest.NewRequest("GET", "/-/plus/auth/login?return=/-/plus/settings", nil))
+	location, err := url.Parse(login.Header().Get("Location"))
+	if err != nil || login.Code != http.StatusFound || location.Query().Get("code_challenge_method") != "S256" {
+		t.Fatalf("bad login redirect: %d %v", login.Code, err)
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != preCookie {
+		t.Fatal("missing OAuth binding cookie")
+	}
+	callback := httptest.NewRequest("GET", "/-/plus/auth/callback?state="+url.QueryEscape(location.Query().Get("state"))+"&code=valid-code", nil)
+	callback.AddCookie(cookies[0])
+	done := httptest.NewRecorder()
+	h.ServeHTTP(done, callback)
+	if done.Code != http.StatusSeeOther || done.Header().Get("Location") != "/-/plus/settings" {
+		t.Fatalf("callback status %d", done.Code)
+	}
+	var session *http.Cookie
+	for _, c := range done.Result().Cookies() {
+		if c.Name == "gp_session" {
+			session = c
+		}
+	}
+	if session == nil || !session.Secure || !session.HttpOnly {
+		t.Fatal("missing secure session")
+	}
+	admin.Store(false)
+	me := httptest.NewRequest("GET", "/-/plus/api/v1/me", nil)
+	me.AddCookie(session)
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, me)
+	if out.Code != http.StatusOK || !strings.Contains(out.Body.String(), `"is_admin":false`) || strings.Contains(out.Body.String(), "secret-token") {
+		t.Fatalf("live role not enforced: %d %s", out.Code, out.Body.String())
+	}
+	var meBody struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(out.Body.Bytes(), &meBody); err != nil || meBody.CSRF == "" {
+		t.Fatal("missing CSRF token")
+	}
+	getSettings := httptest.NewRequest("GET", "/-/plus/api/v1/me/settings", nil)
+	getSettings.AddCookie(session)
+	settingsResponse := httptest.NewRecorder()
+	h.ServeHTTP(settingsResponse, getSettings)
+	if settingsResponse.Code != 200 {
+		t.Fatalf("settings status %d", settingsResponse.Code)
+	}
+	body := `{"accent":"#123456","stats_visible":true,"badges_visible":false,"version":1}`
+	patch := httptest.NewRequest("PATCH", "/-/plus/api/v1/me/settings", strings.NewReader(body))
+	patch.AddCookie(session)
+	patch.Header.Set("Content-Type", "application/json")
+	patch.Header.Set("Origin", "https://git.example")
+	patch.Header.Set("X-CSRF-Token", meBody.CSRF)
+	settingsResponse = httptest.NewRecorder()
+	h.ServeHTTP(settingsResponse, patch)
+	if settingsResponse.Code != 200 || !strings.Contains(settingsResponse.Body.String(), `"version":2`) {
+		t.Fatalf("settings update: %d %s", settingsResponse.Code, settingsResponse.Body.String())
+	}
+	replay := httptest.NewRecorder()
+	h.ServeHTTP(replay, callback)
+	if replay.Code != http.StatusBadRequest {
+		t.Fatal("replayed OAuth callback accepted")
+	}
+}

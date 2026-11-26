@@ -19,7 +19,29 @@ import (
 var assets embed.FS
 
 func Handler(db *sql.DB, upstream *gitea.Client) http.Handler {
+	return handler(db, upstream, nil)
+}
+
+// HandlerWithOAuth enables the authentication routes using explicitly
+// configured credentials. Callers should validate configuration before use.
+func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig) (http.Handler, error) {
+	a, err := newAuthHandler(db, upstream, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return handler(db, upstream, a), nil
+}
+
+func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 	mux := http.NewServeMux()
+	if a != nil {
+		mux.HandleFunc("GET /-/plus/auth/login", a.login)
+		mux.HandleFunc("GET /-/plus/auth/callback", a.callback)
+		mux.HandleFunc("POST /-/plus/auth/logout", a.logout)
+		mux.HandleFunc("GET /-/plus/api/v1/me", a.me)
+		mux.HandleFunc("GET /-/plus/api/v1/me/settings", a.settings)
+		mux.HandleFunc("PATCH /-/plus/api/v1/me/settings", a.settings)
+	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
