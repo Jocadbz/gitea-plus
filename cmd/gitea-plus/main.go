@@ -106,6 +106,23 @@ func run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := store.Cleanup(ctx, db, time.Now()); err != nil {
+		return fmt.Errorf("clean expired data: %w", err)
+	}
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if err := store.Cleanup(ctx, db, now); err != nil && ctx.Err() == nil {
+					slog.Error("cleanup failed")
+				}
+			}
+		}
+	}()
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
 	select {
