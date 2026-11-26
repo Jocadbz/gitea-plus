@@ -82,6 +82,7 @@ func (a *authHandler) login(w http.ResponseWriter, r *http.Request) {
 	q := url.Values{
 		"client_id": {a.config.ClientID}, "redirect_uri": {a.config.PublicOrigin + "/-/plus/auth/callback"},
 		"response_type": {"code"}, "state": {state}, "code_challenge": {challenge}, "code_challenge_method": {"S256"},
+		"scope": {"read:user"},
 	}
 	http.Redirect(w, r, a.config.PublicOrigin+"/login/oauth/authorize?"+q.Encode(), http.StatusFound)
 }

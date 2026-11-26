@@ -8,3 +8,9 @@ base_url = "http://127.0.0.1:3000"
 
 [storage]
 database = "/var/lib/gitea-plus/data.db"
+
+# Experimental; omit this section to disable OAuth routes.
+# [oauth]
+# client_id = "REPLACE_ME"
+# client_secret_file = "/etc/gitea-plus/secrets/oauth-client-secret"
+# session_key_file = "/etc/gitea-plus/secrets/session-key"

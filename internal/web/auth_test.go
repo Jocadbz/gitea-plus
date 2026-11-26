@@ -60,7 +60,7 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	login := httptest.NewRecorder()
 	h.ServeHTTP(login, httptest.NewRequest("GET", "/-/plus/auth/login?return=/-/plus/settings", nil))
 	location, err := url.Parse(login.Header().Get("Location"))
-	if err != nil || login.Code != http.StatusFound || location.Query().Get("code_challenge_method") != "S256" {
+	if err != nil || login.Code != http.StatusFound || location.Query().Get("code_challenge_method") != "S256" || location.Query().Get("scope") != "read:user" {
 		t.Fatalf("bad login redirect: %d %v", login.Code, err)
 	}
 	cookies := login.Result().Cookies()
@@ -83,7 +83,19 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	if session == nil || !session.Secure || !session.HttpOnly {
 		t.Fatal("missing secure session")
 	}
+	adminReq := httptest.NewRequest("GET", "/-/plus/api/v1/admin/status", nil)
+	adminReq.AddCookie(session)
+	adminResponse := httptest.NewRecorder()
+	h.ServeHTTP(adminResponse, adminReq)
+	if adminResponse.Code != http.StatusOK {
+		t.Fatalf("administrator denied: %d", adminResponse.Code)
+	}
 	admin.Store(false)
+	adminResponse = httptest.NewRecorder()
+	h.ServeHTTP(adminResponse, adminReq)
+	if adminResponse.Code != http.StatusForbidden {
+		t.Fatalf("demoted administrator accepted: %d", adminResponse.Code)
+	}
 	me := httptest.NewRequest("GET", "/-/plus/api/v1/me", nil)
 	me.AddCookie(session)
 	out := httptest.NewRecorder()

@@ -47,6 +47,8 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 		mux.HandleFunc("POST /-/plus/api/v1/me/banner", a.banner)
 		mux.HandleFunc("DELETE /-/plus/api/v1/me/banner", a.banner)
 		mux.HandleFunc("POST /-/plus/banner/remove", a.banner)
+		mux.HandleFunc("GET /-/plus/admin", a.adminPage)
+		mux.HandleFunc("GET /-/plus/api/v1/admin/status", a.adminStatus)
 	}
 	if db != nil && upstream != nil {
 		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/banner/{revision}", publicBanner(db, upstream))
