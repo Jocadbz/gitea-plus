@@ -15,7 +15,7 @@ import (
 	"gitea-plus/internal/gitea"
 )
 
-//go:embed static/*
+//go:embed static/* templates/*
 var assets embed.FS
 
 func Handler(db *sql.DB, upstream *gitea.Client) http.Handler {
@@ -41,6 +41,8 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 		mux.HandleFunc("GET /-/plus/api/v1/me", a.me)
 		mux.HandleFunc("GET /-/plus/api/v1/me/settings", a.settings)
 		mux.HandleFunc("PATCH /-/plus/api/v1/me/settings", a.settings)
+		mux.HandleFunc("GET /-/plus/settings", a.settingsPage)
+		mux.HandleFunc("POST /-/plus/settings", a.settingsForm)
 	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -67,7 +69,7 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 		switch name {
 		case "extension.css":
 			contentType = "text/css; charset=utf-8"
-		case "extension.js":
+		case "extension.js", "settings.js":
 			contentType = "text/javascript; charset=utf-8"
 		default:
 			http.NotFound(w, r)

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gitea Plus settings</title>
+  <link rel="stylesheet" href="/-/plus/assets/extension.css">
+  <script defer src="/-/plus/assets/settings.js"></script>
+</head>
+<body class="gp-page">
+  <main class="gp-root">
+    <h1>Gitea Plus settings</h1>
+    <p>Signed in as <strong>{{.Login}}</strong>. <a href="/user/settings">Native Gitea settings</a></p>
+    <p>For your biography, create a public <code>.profile</code> repository with a root <code>README.md</code>, or edit your existing profile README in Gitea.</p>
+    <form id="gp-settings" method="post" action="/-/plus/settings">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="version" value="{{.Version}}">
+      <label for="accent">Accent color (optional; #RRGGBB)</label>
+      <input id="accent" name="accent" type="text" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="{{.Accent}}" autocomplete="off">
+      <label><input name="stats_visible" type="checkbox" {{if .StatsVisible}}checked{{end}}> Show public statistics</label>
+      <label><input name="badges_visible" type="checkbox" {{if .BadgesVisible}}checked{{end}}> Show achievement badges</label>
+      <button type="submit">Save settings</button>
+      <p id="gp-settings-status" role="status" aria-live="polite"></p>
+    </form>
+    <p>Banner upload and profile display are not yet available.</p>
+    <p><a href="/">Return to Gitea</a></p>
+  </main>
+</body>
+</html>

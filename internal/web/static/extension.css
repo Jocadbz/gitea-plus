@@ -1,4 +1,30 @@
 .gp-root {
+  max-width: 70rem;
+  margin: 2rem auto;
+  padding: 1rem;
   color: #dedede;
   font-family: Verdana, Arial, sans-serif;
+  line-height: 1.6;
+}
+.gp-page {
+  background: #000;
+}
+.gp-root h1 {
+  background: #1d344b;
+  border: 1px solid #3a536d;
+  padding: .4rem .7rem;
+}
+.gp-root a {
+  color: #a9c4dc;
+}
+.gp-root label {
+  display: block;
+  margin: 1rem 0 .25rem;
+}
+.gp-root input, .gp-root button {
+  font: inherit;
+}
+.gp-root :focus-visible {
+  outline: 2px solid #f1d27c;
+  outline-offset: 2px;
 }
