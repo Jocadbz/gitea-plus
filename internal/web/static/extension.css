@@ -6,6 +6,17 @@
   font-family: Verdana, Arial, sans-serif;
   line-height: 1.6;
 }
+.gp-root.gp-account-age {
+  margin: 0;
+  padding: .6rem 1rem;
+  font-size: .9rem;
+}
+.page-content.user.profile .gp-banner {
+  display: block;
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+}
 .gp-page {
   background: #000;
 }

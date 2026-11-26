@@ -22,7 +22,19 @@
       <button type="submit">Save settings</button>
       <p id="gp-settings-status" role="status" aria-live="polite"></p>
     </form>
-    <p>Banner upload and profile display are not yet available.</p>
+    <h2>Profile banner</h2>
+    <form method="post" action="/-/plus/api/v1/me/banner" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="banner">JPEG or PNG image (up to 6 MiB)</label>
+      <input id="banner" name="image" type="file" accept="image/jpeg,image/png" required>
+      <label for="banner-alt">Alternative text</label>
+      <input id="banner-alt" name="alt" maxlength="200">
+      <button type="submit">Upload banner</button>
+    </form>
+    <form method="post" action="/-/plus/banner/remove">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit">Remove banner</button>
+    </form>
     <p><a href="/">Return to Gitea</a></p>
   </main>
 </body>

@@ -1,8 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,6 +34,8 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 				t.Error("missing OAuth token")
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "login": "alice", "is_admin": admin.Load(), "active": true, "prohibit_login": false})
+		case "/api/v1/users/alice":
+			_, _ = w.Write([]byte(`{"id":42,"login":"alice","visibility":"public","type":"User"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -108,6 +114,43 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	h.ServeHTTP(settingsResponse, patch)
 	if settingsResponse.Code != 200 || !strings.Contains(settingsResponse.Body.String(), `"version":2`) {
 		t.Fatalf("settings update: %d %s", settingsResponse.Code, settingsResponse.Body.String())
+	}
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	var upload bytes.Buffer
+	multipartWriter := multipart.NewWriter(&upload)
+	part, err := multipartWriter.CreateFormFile("image", "banner.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(pngData.Bytes())
+	_ = multipartWriter.Close()
+	uploadReq := httptest.NewRequest("POST", "/-/plus/api/v1/me/banner", &upload)
+	uploadReq.Header.Set("Content-Type", multipartWriter.FormDataContentType())
+	uploadReq.Header.Set("Origin", "https://git.example")
+	uploadReq.Header.Set("X-CSRF-Token", meBody.CSRF)
+	uploadReq.AddCookie(session)
+	uploadResponse := httptest.NewRecorder()
+	h.ServeHTTP(uploadResponse, uploadReq)
+	if uploadResponse.Code != http.StatusSeeOther {
+		t.Fatalf("banner upload: %d %s", uploadResponse.Code, uploadResponse.Body.String())
+	}
+	profileResponse := httptest.NewRecorder()
+	h.ServeHTTP(profileResponse, httptest.NewRequest("GET", "/-/plus/api/v1/profiles/alice", nil))
+	var profile struct {
+		Banner struct {
+			URL string `json:"url"`
+		} `json:"banner"`
+	}
+	if err := json.Unmarshal(profileResponse.Body.Bytes(), &profile); err != nil || profile.Banner.URL == "" {
+		t.Fatalf("banner missing: %s %v", profileResponse.Body.String(), err)
+	}
+	imageResponse := httptest.NewRecorder()
+	h.ServeHTTP(imageResponse, httptest.NewRequest("GET", profile.Banner.URL, nil))
+	if imageResponse.Code != 200 || imageResponse.Header().Get("Content-Type") != "image/png" || imageResponse.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("banner response: %d", imageResponse.Code)
 	}
 	replay := httptest.NewRecorder()
 	h.ServeHTTP(replay, callback)

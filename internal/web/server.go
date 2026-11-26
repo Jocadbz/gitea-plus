@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -43,6 +44,12 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 		mux.HandleFunc("PATCH /-/plus/api/v1/me/settings", a.settings)
 		mux.HandleFunc("GET /-/plus/settings", a.settingsPage)
 		mux.HandleFunc("POST /-/plus/settings", a.settingsForm)
+		mux.HandleFunc("POST /-/plus/api/v1/me/banner", a.banner)
+		mux.HandleFunc("DELETE /-/plus/api/v1/me/banner", a.banner)
+		mux.HandleFunc("POST /-/plus/banner/remove", a.banner)
+	}
+	if db != nil && upstream != nil {
+		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/banner/{revision}", publicBanner(db, upstream))
 	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -117,11 +124,39 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 			created := user.Created.UTC()
 			identity.CreatedAt = &created
 		}
+		var banner *struct {
+			URL string `json:"url"`
+			Alt string `json:"alt"`
+		}
+		var accent *string
+		if db != nil {
+			var revision, alt string
+			err := db.QueryRowContext(r.Context(), `SELECT revision,alt FROM banners WHERE user_id=?`, user.ID).Scan(&revision, &alt)
+			if err == nil {
+				banner = &struct {
+					URL string `json:"url"`
+					Alt string `json:"alt"`
+				}{URL: "/-/plus/api/v1/profiles/" + url.PathEscape(user.Login) + "/banner/" + url.PathEscape(revision), Alt: alt}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			var value sql.NullString
+			err = db.QueryRowContext(r.Context(), `SELECT accent FROM profiles WHERE user_id=?`, user.ID).Scan(&value)
+			if err == nil && value.Valid {
+				accent = &value.String
+			} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(struct {
 			SchemaVersion int            `json:"schema_version"`
 			User          publicIdentity `json:"user"`
-		}{SchemaVersion: 1, User: identity})
+			Banner        any            `json:"banner"`
+			Accent        *string        `json:"accent"`
+		}{SchemaVersion: 1, User: identity, Banner: banner, Accent: accent})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
