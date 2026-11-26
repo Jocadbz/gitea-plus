@@ -50,6 +50,7 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
 	}
 	if db != nil && upstream != nil {
 		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/banner/{revision}", publicBanner(db, upstream))
+		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/stats", limitStats(publicStats(db, upstream)))
 	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

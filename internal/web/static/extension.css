@@ -17,6 +17,15 @@
   height: 180px;
   object-fit: cover;
 }
+.gp-root.gp-languages {
+  margin: 1rem 0;
+  border: 1px solid #2b3b4c;
+  background: #111a24;
+}
+.gp-root.gp-languages h2 {
+  font-size: 1rem;
+  margin: 0;
+}
 .gp-page {
   background: #000;
 }

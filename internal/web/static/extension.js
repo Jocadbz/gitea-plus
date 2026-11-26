@@ -50,4 +50,38 @@
     .catch(() => {
       // The native Gitea profile remains unchanged if Plus is unavailable.
     });
+
+  fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login) + "/stats", { cache: "no-store" })
+    .then((response) => {
+      if (!response.ok) throw new Error("Statistics unavailable");
+      return response.json();
+    })
+    .then((data) => {
+      if (!data.languages || data.languages.status !== "ready" ||
+          !Array.isArray(data.languages.items) || card.parentElement.querySelector(".gp-languages")) return;
+      const section = document.createElement("section");
+      section.className = "gp-root gp-languages";
+      const heading = document.createElement("h2");
+      heading.textContent = "Repository languages";
+      section.append(heading);
+      const summary = document.createElement("p");
+      summary.textContent = "Composition of public, owned repositories.";
+      section.append(summary);
+      if (data.languages.items.length === 0) {
+        const empty = document.createElement("p");
+        empty.textContent = "No language data available.";
+        section.append(empty);
+      } else {
+        const list = document.createElement("ul");
+        for (const item of data.languages.items) {
+          if (typeof item.name !== "string" || typeof item.percent !== "number") continue;
+          const row = document.createElement("li");
+          row.textContent = `${item.name}: ${item.percent}%`;
+          list.append(row);
+        }
+        section.append(list);
+      }
+      card.after(section);
+    })
+    .catch(() => {});
 })();
