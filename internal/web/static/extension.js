@@ -82,6 +82,87 @@
         section.append(list);
       }
       card.after(section);
+
+      if (data.calendar && Array.isArray(data.calendar.days)) {
+        const activity = document.createElement("section");
+        activity.className = "gp-root gp-activity";
+        const title = document.createElement("h2");
+        title.textContent = "Public commits in owned repositories";
+        activity.append(title);
+        const summary = document.createElement("p");
+        summary.textContent = `${data.calendar.total} commits in the last 365 UTC days` +
+          (data.calendar.status === "partial" ? " (partial history; counts may be incomplete)." : ".");
+        activity.append(summary);
+        const grid = document.createElement("div");
+        grid.className = "gp-calendar";
+        grid.setAttribute("aria-label", summary.textContent);
+        const first = new Date(data.calendar.days[0].date + "T00:00:00Z");
+        const padding = (first.getUTCDay() + 6) % 7;
+        for (let i = 0; i < padding; i++) {
+          const blank = document.createElement("span");
+          blank.className = "gp-day gp-padding";
+          grid.append(blank);
+        }
+        for (const day of data.calendar.days) {
+          const cell = document.createElement("span");
+          const count = Number(day.count);
+          const level = count >= 8 ? 4 : count >= 4 ? 3 : count >= 2 ? 2 : count >= 1 ? 1 : 0;
+          cell.className = `gp-day gp-level-${level}`;
+          cell.title = `${day.date}: ${count} commits`;
+          cell.setAttribute("aria-label", cell.title);
+          cell.tabIndex = 0;
+          grid.append(cell);
+        }
+        activity.append(grid);
+        if (data.weekly && Array.isArray(data.weekly.weeks)) {
+          const details = document.createElement("details");
+          const label = document.createElement("summary");
+          label.textContent = "Weekly additions and deletions" +
+            (data.weekly.status === "partial" ? " (partial)" : "");
+          details.append(label);
+          const description = document.createElement("p");
+          description.textContent = "Summed commit diff statistics, not current codebase size.";
+          details.append(description);
+          const table = document.createElement("table");
+          const head = document.createElement("tr");
+          for (const value of ["Week (UTC)", "Additions", "Deletions"]) {
+            const cell = document.createElement("th");
+            cell.scope = "col";
+            cell.textContent = value;
+            head.append(cell);
+          }
+          table.append(head);
+          for (const week of data.weekly.weeks) {
+            const row = document.createElement("tr");
+            for (const value of [week.start, week.additions, week.deletions]) {
+              const cell = document.createElement("td");
+              cell.textContent = String(value);
+              row.append(cell);
+            }
+            table.append(row);
+          }
+          details.append(table);
+          activity.append(details);
+        }
+        section.after(activity);
+      }
+      if (Array.isArray(data.badges) && data.badges.length > 0) {
+        const sectionBadges = document.createElement("section");
+        sectionBadges.className = "gp-root gp-badges";
+        const headingBadges = document.createElement("h2");
+        headingBadges.textContent = "Achievements";
+        sectionBadges.append(headingBadges);
+        const list = document.createElement("ul");
+        for (const badge of data.badges) {
+          if (typeof badge.title !== "string" || typeof badge.description !== "string") continue;
+          const row = document.createElement("li");
+          row.textContent = badge.title;
+          row.title = badge.description;
+          list.append(row);
+        }
+        sectionBadges.append(list);
+        card.parentElement.append(sectionBadges);
+      }
     })
     .catch(() => {});
 })();

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gitea-plus/internal/gitea"
 	"gitea-plus/internal/store"
@@ -33,6 +34,12 @@ func TestPublicLanguagePrivacy(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"id":2,"name":"repo","default_branch":"main","owner":{"id":1},"private":false,"internal":false,"fork":false,"mirror":false,"empty":false}]`))
 		case "/api/v1/repos/alice/repo/languages":
 			_, _ = w.Write([]byte(`{"Go":300,"C":100}`))
+		case "/api/v1/repos/alice/repo/commits":
+			if r.URL.Query().Get("page") != "1" {
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"sha":"abc","author":{"id":1},"commit":{"author":{"date":"` + time.Now().UTC().Format(time.RFC3339) + `"}},"parents":[],"stats":{"additions":5,"deletions":2}}]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -57,7 +64,7 @@ func TestPublicLanguagePrivacy(t *testing.T) {
 		return rec
 	}
 	rec := request()
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"total_bytes":400`) || !strings.Contains(rec.Body.String(), `"status":"partial"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"total_bytes":400`) || !strings.Contains(rec.Body.String(), `"total":1`) || !strings.Contains(rec.Body.String(), `"additions":5`) {
 		t.Fatalf("unexpected stats: %d %s", rec.Code, rec.Body.String())
 	}
 	change.Store(true)

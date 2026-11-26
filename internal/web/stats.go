@@ -9,12 +9,13 @@ import (
 	"net/http"
 	"time"
 
+	"gitea-plus/internal/badges"
 	"gitea-plus/internal/gitea"
 	"gitea-plus/internal/stats"
 )
 
-// publicStats deliberately computes only language composition for now. It
-// never reports missing activity or weekly data as zero.
+// publicStats computes bounded, uncached public statistics. Large histories
+// produce explicit partial coverage rather than unbounded requests.
 func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -29,8 +30,11 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		var visible bool
-		err = db.QueryRowContext(ctx, `SELECT stats_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible)
+		var visible, badgesVisible bool
+		err = db.QueryRowContext(ctx, `SELECT stats_visible,badges_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &badgesVisible)
+		if errors.Is(err, sql.ErrNoRows) {
+			badgesVisible = true
+		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
@@ -45,6 +49,11 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			return
 		}
 		totals := make(map[string]int64)
+		var commits []stats.Commit
+		heads := make(map[int64]string)
+		activityAvailable := true
+		activityComplete := true
+		unresolved := 0
 		for _, repo := range first.Items {
 			if repo.Empty {
 				continue
@@ -61,6 +70,26 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 				}
 				totals[name] += count
 			}
+			complete := false
+			for page := 1; page <= 3; page++ {
+				result, err := upstream.Commits(ctx, user.Login, repo, page, 50)
+				if err != nil {
+					activityAvailable = false
+					break
+				}
+				if page == 1 && len(result.Commits) > 0 {
+					heads[repo.ID] = result.Commits[0].SHA
+				}
+				if len(result.Commits) == 0 {
+					complete = true
+					break
+				}
+				unresolved += result.UnresolvedAuthor
+				commits = append(commits, result.Commits...)
+			}
+			if !complete {
+				activityComplete = false
+			}
 		}
 		// A second anonymous check prevents publishing a result after a known
 		// visibility, ownership, or default-branch change during collection.
@@ -74,7 +103,22 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		err = db.QueryRowContext(ctx, `SELECT stats_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible)
+		if activityAvailable {
+			for _, repo := range second.Items {
+				if repo.Empty {
+					continue
+				}
+				head, err := upstream.Commits(ctx, user.Login, repo, 1, 1)
+				if err != nil || len(head.Commits) == 0 || heads[repo.ID] != head.Commits[0].SHA {
+					http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+					return
+				}
+			}
+		}
+		err = db.QueryRowContext(ctx, `SELECT stats_visible,badges_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &badgesVisible)
+		if errors.Is(err, sql.ErrNoRows) {
+			badgesVisible = true
+		}
 		if (err == nil && !visible) || (err != nil && !errors.Is(err, sql.ErrNoRows)) {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
@@ -83,14 +127,49 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 		if items == nil {
 			items = []stats.Language{}
 		}
+		calendar := map[string]any{"status": "unavailable"}
+		weekly := map[string]any{"status": "unavailable"}
+		overallStatus := "partial"
+		commitCount := 0
+		if activityAvailable {
+			activity := stats.CalculateActivity(time.Now(), user.ID, commits)
+			commitCount = activity.Total
+			status := "ready"
+			if !activityComplete || unresolved > 0 {
+				status = "partial"
+			}
+			weeklyStatus := status
+			if activity.MissingDiffStats > 0 {
+				weeklyStatus = "partial"
+			}
+			if status == "ready" && weeklyStatus == "ready" {
+				overallStatus = "ready"
+			}
+			calendar = map[string]any{"status": status, "total": activity.Total, "days": activity.Days}
+			weekly = map[string]any{"status": weeklyStatus, "weeks": activity.Weeks, "missing_commit_stats": activity.MissingDiffStats}
+		}
+		awards := []badges.Badge{}
+		if badgesVisible {
+			awards = badges.Evaluate(time.Now(), badges.Facts{
+				RepositoriesComplete: true, RepositoryCount: len(first.Items),
+				CommitsComplete: activityAvailable && activityComplete && unresolved == 0,
+				CommitCount:     commitCount, LanguagesComplete: true, Languages: totals,
+				AccountCreated: user.Created,
+			}, nil)
+			if awards == nil {
+				awards = []badges.Badge{}
+			}
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"schema_version": 1,
-			"status":         "partial",
+			"status":         overallStatus,
 			"scope":          "public_owned_default_branches",
 			"languages":      map[string]any{"status": "ready", "total_bytes": total, "items": items},
-			"calendar":       map[string]any{"status": "unavailable"},
-			"weekly":         map[string]any{"status": "unavailable"},
+			"calendar":       calendar,
+			"weekly":         weekly,
+			"coverage":       map[string]any{"history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved},
+			"badges":         awards,
 		})
 	}
 }
