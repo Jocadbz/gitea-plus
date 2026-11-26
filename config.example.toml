@@ -1,0 +1,10 @@
+[server]
+listen = "127.0.0.1:3001"
+public_origin = "https://git.jocadbz.xyz"
+base_path = "/-/plus"
+
+[gitea]
+base_url = "http://127.0.0.1:3000"
+
+[storage]
+database = "/var/lib/gitea-plus/data.db"

@@ -1,0 +1,65 @@
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Config struct {
+	Server struct {
+		Listen       string `toml:"listen"`
+		PublicOrigin string `toml:"public_origin"`
+		BasePath     string `toml:"base_path"`
+	} `toml:"server"`
+	Gitea struct {
+		BaseURL string `toml:"base_url"`
+	} `toml:"gitea"`
+	Storage struct {
+		Database string `toml:"database"`
+	} `toml:"storage"`
+}
+
+func Load(path string) (Config, error) {
+	var c Config
+	md, err := toml.DecodeFile(path, &c)
+	if err != nil {
+		return c, fmt.Errorf("read config: %w", err)
+	}
+	if keys := md.Undecoded(); len(keys) != 0 {
+		return c, fmt.Errorf("unknown configuration keys: %v", keys)
+	}
+	if err := c.Validate(); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func (c Config) Validate() error {
+	host, _, err := net.SplitHostPort(c.Server.Listen)
+	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+		return fmt.Errorf("server.listen must be a loopback IP and port")
+	}
+	u, err := url.Parse(c.Server.PublicOrigin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("server.public_origin must be an HTTPS origin")
+	}
+	if c.Server.BasePath != "/-/plus" {
+		return fmt.Errorf("only server.base_path /-/plus is currently supported")
+	}
+	u, err = url.Parse(c.Gitea.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return fmt.Errorf("gitea.base_url must be an HTTP(S) origin without a path")
+	}
+	if c.Storage.Database == "" || c.Storage.Database == ":memory:" {
+		return fmt.Errorf("storage.database must be a persistent database path")
+	}
+	return nil
+}
+
+// HTTPTimeout bounds upstream compatibility checks.
+const HTTPTimeout = 10 * time.Second
