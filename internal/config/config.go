@@ -27,6 +27,11 @@ type Config struct {
 	Storage struct {
 		Database string `toml:"database"`
 	} `toml:"storage"`
+	Landing struct {
+		Title   string `toml:"title"`
+		Intro   string `toml:"intro"`
+		Website string `toml:"website"`
+	} `toml:"landing"`
 }
 
 func Load(path string) (Config, error) {
@@ -66,6 +71,12 @@ func (c Config) Validate() error {
 	if c.OAuth.ClientID != "" || c.OAuth.ClientSecretFile != "" || c.OAuth.SessionKeyFile != "" {
 		if c.OAuth.ClientID == "" || c.OAuth.ClientSecretFile == "" || c.OAuth.SessionKeyFile == "" {
 			return fmt.Errorf("oauth requires client_id, client_secret_file and session_key_file")
+		}
+	}
+	if c.Landing.Website != "" {
+		u, err := url.Parse(c.Landing.Website)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return fmt.Errorf("landing.website must be an HTTPS URL")
 		}
 	}
 	return nil

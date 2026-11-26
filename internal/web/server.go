@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,21 +21,49 @@ import (
 var assets embed.FS
 
 func Handler(db *sql.DB, upstream *gitea.Client) http.Handler {
-	return handler(db, upstream, nil)
+	return handler(db, upstream, nil, Landing{})
 }
 
 // HandlerWithOAuth enables the authentication routes using explicitly
 // configured credentials. Callers should validate configuration before use.
-func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig) (http.Handler, error) {
+func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig, landing Landing) (http.Handler, error) {
 	a, err := newAuthHandler(db, upstream, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return handler(db, upstream, a), nil
+	return handler(db, upstream, a, landing), nil
 }
 
-func handler(db *sql.DB, upstream *gitea.Client, a *authHandler) http.Handler {
+type Landing struct {
+	Title, Intro, Website string
+}
+
+func HandlerWithLanding(db *sql.DB, upstream *gitea.Client, landing Landing) http.Handler {
+	return handler(db, upstream, nil, landing)
+}
+
+func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing) http.Handler {
+	if landing.Title == "" {
+		landing.Title = "jocadbz // git"
+	}
+	if landing.Intro == "" {
+		landing.Intro = "Personal Git hosting, projects and experiments."
+	}
+	if landing.Website == "" {
+		landing.Website = "https://jocadbz.xyz"
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /-/plus/{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		tmpl, err := template.ParseFS(assets, "templates/landing.html")
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = tmpl.Execute(w, landing)
+	})
 	if a != nil {
 		mux.HandleFunc("GET /-/plus/auth/login", a.login)
 		mux.HandleFunc("GET /-/plus/auth/callback", a.callback)

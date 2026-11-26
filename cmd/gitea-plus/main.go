@@ -78,7 +78,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	handler := web.Handler(db, upstream)
+	landing := web.Landing{Title: c.Landing.Title, Intro: c.Landing.Intro, Website: c.Landing.Website}
+	handler := web.HandlerWithLanding(db, upstream, landing)
 	if c.OAuth.ClientID != "" {
 		secret, err := os.ReadFile(c.OAuth.ClientSecretFile)
 		if err != nil {
@@ -92,7 +93,7 @@ func run(args []string) error {
 			PublicOrigin: strings.TrimSuffix(c.Server.PublicOrigin, "/"),
 			Upstream:     strings.TrimSuffix(c.Gitea.BaseURL, "/"),
 			ClientID:     c.OAuth.ClientID, ClientSecret: strings.TrimSpace(string(secret)), Key: key,
-		})
+		}, landing)
 		if err != nil {
 			return err
 		}
