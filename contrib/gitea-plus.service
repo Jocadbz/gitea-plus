@@ -1,12 +1,12 @@
 [Unit]
-Description=Gitea Plus companion
+Description=Generate Gitea Plus public statistics
 After=network-online.target gitea.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=gitea-plus
-Group=gitea-plus
+User=gitea
+Group=gitea
 UMask=0022
 ExecStart=/usr/local/bin/gitea-plus generate --config /etc/gitea-plus/config.toml
 NoNewPrivileges=true
