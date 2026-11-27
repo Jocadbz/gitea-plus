@@ -108,8 +108,14 @@ func (s Store) ConfirmCreated(ctx context.Context, id, attempt string, userID in
 	if userID <= 0 {
 		return errors.New("invalid created user ID")
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE invites SET state='consumed', consumed_user_id=?, consumed_at=?
-		WHERE id=? AND attempt_id=? AND state='reserved'`, userID, s.now().Unix(), id, attempt)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := s.now().Unix()
+	res, err := tx.ExecContext(ctx, `UPDATE invites SET state='consumed', consumed_user_id=?, consumed_at=?
+		WHERE id=? AND attempt_id=? AND state='reserved'`, userID, now, id, attempt)
 	if err != nil {
 		return err
 	}
@@ -120,12 +126,20 @@ func (s Store) ConfirmCreated(ctx context.Context, id, attempt string, userID in
 	if n != 1 {
 		return ErrUnavailable
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_events(action,target_type,target_id,result,created_at) VALUES('invite.consume','invite',?,'success',?)`, id, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // MarkUncertain permanently blocks reuse after an ambiguous upstream outcome.
 func (s Store) MarkUncertain(ctx context.Context, id, attempt string) error {
-	res, err := s.DB.ExecContext(ctx, `UPDATE invites SET state='uncertain' WHERE id=? AND attempt_id=? AND state='reserved'`, id, attempt)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE invites SET state='uncertain' WHERE id=? AND attempt_id=? AND state='reserved'`, id, attempt)
 	if err != nil {
 		return err
 	}
@@ -136,7 +150,10 @@ func (s Store) MarkUncertain(ctx context.Context, id, attempt string) error {
 	if n != 1 {
 		return ErrUnavailable
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_events(action,target_type,target_id,result,created_at) VALUES('invite.provision','invite',?,'uncertain',?)`, id, s.now().Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Resolve records an administrator's manual investigation. A nonzero user ID
