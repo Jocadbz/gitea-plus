@@ -14,6 +14,11 @@ title = "jocadbz // git"
 intro = "Personal Git hosting, projects and experiments."
 website = "https://jocadbz.xyz"
 
+[stats]
+max_repositories = 10
+max_pages_per_repo = 3
+timeout_seconds = 25
+
 # Experimental; omit this section to disable OAuth routes.
 # [oauth]
 # client_id = "REPLACE_ME"

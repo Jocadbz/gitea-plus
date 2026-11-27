@@ -37,6 +37,11 @@ type Config struct {
 		Intro   string `toml:"intro"`
 		Website string `toml:"website"`
 	} `toml:"landing"`
+	Stats struct {
+		MaxRepositories int `toml:"max_repositories"`
+		MaxPagesPerRepo int `toml:"max_pages_per_repo"`
+		TimeoutSeconds  int `toml:"timeout_seconds"`
+	} `toml:"stats"`
 }
 
 func Load(path string) (Config, error) {
@@ -89,6 +94,11 @@ func (c Config) Validate() error {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 			return fmt.Errorf("landing.website must be an HTTPS URL")
 		}
+	}
+	if c.Stats.MaxRepositories < 0 || c.Stats.MaxRepositories > 100 ||
+		c.Stats.MaxPagesPerRepo < 0 || c.Stats.MaxPagesPerRepo > 100 ||
+		c.Stats.TimeoutSeconds < 0 || c.Stats.TimeoutSeconds > 120 {
+		return fmt.Errorf("stats limits exceed allowed bounds")
 	}
 	return nil
 }

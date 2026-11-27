@@ -37,10 +37,13 @@ are encrypted in SQLite and are not refreshed automatically; when one
 expires or is revoked, the user must connect again. Plus logout is separate
 from Gitea logout.
 
-Statistics are collected anonymously, on demand, with a fixed scan budget.
+Statistics are collected anonymously, on demand, with a configurable scan budget.
 Incomplete histories and missing commit facts are marked partial. Results are
 not cached and are withheld if source visibility changes during collection.
 Large instances or histories may hit the time and page limits.
+The defaults scan at most 10 repositories and three pages per repository in
+25 seconds. Raising the limits increases load and may require a longer proxy
+timeout; incomplete scans remain explicitly marked partial.
 
 Invitations require explicit configuration and a separate administrator token.
 Before enabling them, an operator must verify that native self-registration

@@ -23,17 +23,17 @@ var assets embed.FS
 const Version = "0.1.0-dev"
 
 func Handler(db *sql.DB, upstream *gitea.Client) http.Handler {
-	return handler(db, upstream, nil, Landing{})
+	return handler(db, upstream, nil, Options{})
 }
 
 // HandlerWithOAuth enables the authentication routes using explicitly
 // configured credentials. Callers should validate configuration before use.
-func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig, landing Landing) (http.Handler, error) {
+func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig, options Options) (http.Handler, error) {
 	a, err := newAuthHandler(db, upstream, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return handler(db, upstream, a, landing), nil
+	return handler(db, upstream, a, options), nil
 }
 
 type Landing struct {
@@ -41,11 +41,28 @@ type Landing struct {
 	InvitesEnabled        bool
 }
 
-func HandlerWithLanding(db *sql.DB, upstream *gitea.Client, landing Landing) http.Handler {
-	return handler(db, upstream, nil, landing)
+type Options struct {
+	Landing
+	MaxRepositories int
+	MaxPagesPerRepo int
+	StatsTimeout    time.Duration
 }
 
-func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing) http.Handler {
+func HandlerWithOptions(db *sql.DB, upstream *gitea.Client, options Options) http.Handler {
+	return handler(db, upstream, nil, options)
+}
+
+func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, options Options) http.Handler {
+	landing := options.Landing
+	if options.MaxRepositories <= 0 {
+		options.MaxRepositories = 10
+	}
+	if options.MaxPagesPerRepo <= 0 {
+		options.MaxPagesPerRepo = 3
+	}
+	if options.StatsTimeout <= 0 {
+		options.StatsTimeout = 25 * time.Second
+	}
 	if landing.Title == "" {
 		landing.Title = "jocadbz // git"
 	}
@@ -105,7 +122,7 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 	}
 	if db != nil && upstream != nil {
 		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/banner/{revision}", publicBanner(db, upstream))
-		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/stats", limitRequests(publicStats(db, upstream)))
+		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/stats", limitRequests(publicStats(db, upstream, options)))
 	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

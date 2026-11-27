@@ -46,7 +46,7 @@ func TestInviteCreatesAtMostOneAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: server.URL, ClientID: "test", ClientSecret: "test", Key: make([]byte, 32), ProvisioningToken: "provision-secret"}, Landing{})
+	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: server.URL, ClientID: "test", ClientSecret: "test", Key: make([]byte, 32), ProvisioningToken: "provision-secret"}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestInviteAmbiguousFailureIsNotRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: server.URL, ClientID: "test", ClientSecret: "test", Key: make([]byte, 32), ProvisioningToken: "secret"}, Landing{})
+	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: server.URL, ClientID: "test", ClientSecret: "test", Key: make([]byte, 32), ProvisioningToken: "secret"}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

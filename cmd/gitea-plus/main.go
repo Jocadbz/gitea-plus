@@ -135,7 +135,8 @@ func run(args []string) error {
 		return err
 	}
 	landing := web.Landing{Title: c.Landing.Title, Intro: c.Landing.Intro, Website: c.Landing.Website, InvitesEnabled: c.Invites.Enabled}
-	handler := web.HandlerWithLanding(db, upstream, landing)
+	options := web.Options{Landing: landing, MaxRepositories: c.Stats.MaxRepositories, MaxPagesPerRepo: c.Stats.MaxPagesPerRepo, StatsTimeout: time.Duration(c.Stats.TimeoutSeconds) * time.Second}
+	handler := web.HandlerWithOptions(db, upstream, options)
 	if c.OAuth.ClientID != "" {
 		secret, err := os.ReadFile(c.OAuth.ClientSecretFile)
 		if err != nil {
@@ -158,15 +159,19 @@ func run(args []string) error {
 			Upstream:     strings.TrimSuffix(c.Gitea.BaseURL, "/"),
 			ClientID:     c.OAuth.ClientID, ClientSecret: strings.TrimSpace(string(secret)), Key: key,
 			ProvisioningToken: provisioningToken,
-		}, landing)
+		}, options)
 		if err != nil {
 			return err
 		}
 	}
+	writeTimeout := 30 * time.Second
+	if options.StatsTimeout+5*time.Second > writeTimeout {
+		writeTimeout = options.StatsTimeout + 5*time.Second
+	}
 	srv := &http.Server{
 		Addr: c.Server.Listen, Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+		WriteTimeout: writeTimeout, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

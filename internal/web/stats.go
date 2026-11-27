@@ -16,10 +16,10 @@ import (
 
 // publicStats computes bounded, uncached public statistics. Large histories
 // produce explicit partial coverage rather than unbounded requests.
-func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
+func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), options.StatsTimeout)
 		defer cancel()
 		enabled, err := featureEnabled(ctx, db, "statistics")
 		if err != nil || !enabled {
@@ -58,8 +58,8 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 		heads := make(map[int64]string)
 		activityAvailable := true
 		selected := first.Items
-		if len(selected) > 10 {
-			selected = selected[:10]
+		if len(selected) > options.MaxRepositories {
+			selected = selected[:options.MaxRepositories]
 		}
 		activityComplete := len(selected) == len(first.Items)
 		languagesComplete := activityComplete
@@ -81,7 +81,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 				totals[name] += count
 			}
 			complete := false
-			for page := 1; page <= 3; page++ {
+			for page := 1; page <= options.MaxPagesPerRepo; page++ {
 				result, err := upstream.Commits(ctx, user.Login, repo, page, 50)
 				if err != nil {
 					activityAvailable = false

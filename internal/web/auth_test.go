@@ -59,7 +59,7 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: mock.URL, ClientID: "client", ClientSecret: "secret", Key: make([]byte, 32)}, Landing{})
+	h, err := HandlerWithOAuth(db, client, OAuthConfig{PublicOrigin: "https://git.example", Upstream: mock.URL, ClientID: "client", ClientSecret: "secret", Key: make([]byte, 32)}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
