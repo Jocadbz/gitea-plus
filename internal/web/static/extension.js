@@ -108,8 +108,7 @@
       return response.json();
     })
     .then((data) => {
-      if (!data.languages || !["ready", "partial"].includes(data.languages.status) ||
-          !Array.isArray(data.languages.items) || profile.querySelector(".gp-languages")) return;
+      if (!data.languages || profile.querySelector(".gp-languages")) return;
       const section = document.createElement("section");
       section.className = "gp-root gp-languages";
       const heading = document.createElement("h2");
@@ -124,7 +123,11 @@
         coverage.textContent = `${data.coverage.repositories_scanned} of ${data.coverage.repositories_expected} eligible repositories scanned.`;
         section.append(coverage);
       }
-      if (data.languages.items.length === 0) {
+      if (data.languages.status === "unavailable") {
+        const unavailable = document.createElement("p");
+        unavailable.textContent = "Language data is unavailable.";
+        section.append(unavailable);
+      } else if (!Array.isArray(data.languages.items) || data.languages.items.length === 0) {
         const empty = document.createElement("p");
         empty.textContent = "No language data available.";
         section.append(empty);

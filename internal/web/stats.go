@@ -63,6 +63,8 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		}
 		activityComplete := len(selected) == len(first.Items)
 		languagesComplete := activityComplete
+		languageMissing := 0
+		languageScanned := 0
 		unresolved := 0
 		for _, repo := range selected {
 			if repo.Empty {
@@ -70,15 +72,17 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			}
 			languages, err := upstream.Languages(ctx, user.Login, repo)
 			if err != nil {
-				http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			for name, count := range languages {
-				if count > math.MaxInt64-totals[name] {
-					http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
-					return
+				languagesComplete = false
+				languageMissing++
+			} else {
+				languageScanned++
+				for name, count := range languages {
+					if count > math.MaxInt64-totals[name] {
+						http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					totals[name] += count
 				}
-				totals[name] += count
 			}
 			complete := false
 			for page := 1; page <= options.MaxPagesPerRepo; page++ {
@@ -143,6 +147,14 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		var languageTotal int64
+		for _, count := range totals {
+			if count > math.MaxInt64-languageTotal {
+				http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			languageTotal += count
+		}
 		items, total := stats.Languages(totals)
 		if items == nil {
 			items = []stats.Language{}
@@ -162,7 +174,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			if activity.MissingDiffStats > 0 {
 				weeklyStatus = "partial"
 			}
-			if status == "ready" && weeklyStatus == "ready" {
+			if status == "ready" && weeklyStatus == "ready" && languagesComplete {
 				overallStatus = "ready"
 			}
 			calendar = map[string]any{"status": status, "total": activity.Total, "days": activity.Days}
@@ -184,12 +196,16 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		if !languagesComplete {
 			languageStatus = "partial"
 		}
+		var languageData any = map[string]any{"status": languageStatus, "total_bytes": total, "items": items, "missing_repositories": languageMissing}
+		if languageMissing > 0 && languageScanned == 0 {
+			languageData = map[string]any{"status": "unavailable", "missing_repositories": languageMissing}
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"schema_version": 1,
 			"status":         overallStatus,
 			"scope":          "public_owned_default_branches",
-			"languages":      map[string]any{"status": languageStatus, "total_bytes": total, "items": items},
+			"languages":      languageData,
 			"calendar":       calendar,
 			"weekly":         weekly,
 			"coverage":       map[string]any{"repositories_scanned": len(selected), "repositories_expected": len(first.Items), "history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved},

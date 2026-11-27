@@ -45,6 +45,8 @@ Large instances or histories may hit the time and page limits.
 The defaults scan at most 10 repositories and three pages per repository in
 25 seconds. Raising the limits increases load and may require a longer proxy
 timeout; incomplete scans remain explicitly marked partial.
+Badges are currently shown with statistics and are therefore suppressed when
+statistics are disabled, even if the separate badge setting is enabled.
 
 Invitations require explicit configuration and a separate administrator token.
 Before enabling them, an operator must verify that native self-registration
