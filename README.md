@@ -32,6 +32,11 @@ version and selected API routes; it does **not** certify compatibility. The repo
 version has been verified, but OAuth, registration, and template contracts have
 not been fully verified.
 
+Plus rechecks Gitea identity for authenticated requests. OAuth access tokens
+are encrypted in SQLite and are not refreshed automatically; when one
+expires or is revoked, the user must connect again. Plus logout is separate
+from Gitea logout.
+
 Statistics are collected anonymously, on demand, with a fixed scan budget.
 Incomplete histories and missing commit facts are marked partial. Results are
 not cached and are withheld if source visibility changes during collection.
