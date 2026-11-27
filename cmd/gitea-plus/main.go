@@ -230,6 +230,31 @@ func doctor(c config.Config) error {
 		return errors.New("Gitea version response invalid; live compatibility unverified")
 	}
 	fmt.Printf("Gitea reports version: %s\n", v.Version)
-	fmt.Println("WARNING: API, templates, OAuth, ingress and registration compatibility are not yet checked.")
+	schemaResp, err := client.Get(c.Gitea.BaseURL + "/swagger.v1.json")
+	if err != nil || schemaResp.StatusCode != http.StatusOK {
+		if schemaResp != nil {
+			schemaResp.Body.Close()
+		}
+		return errors.New("Gitea API schema unavailable; compatibility unverified")
+	}
+	defer schemaResp.Body.Close()
+	var schema struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.NewDecoder(io.LimitReader(schemaResp.Body, 8<<20)).Decode(&schema); err != nil {
+		return errors.New("Gitea API schema invalid or oversized")
+	}
+	for _, route := range []string{"/user", "/users/{username}", "/users/{username}/repos", "/repos/{owner}/{repo}/commits", "/repos/{owner}/{repo}/languages"} {
+		if _, ok := schema.Paths[route]["get"]; !ok {
+			return fmt.Errorf("required Gitea API route missing: GET %s", route)
+		}
+	}
+	if c.Invites.Enabled {
+		if _, ok := schema.Paths["/admin/users"]["post"]; !ok {
+			return errors.New("required Gitea API route missing: POST /admin/users")
+		}
+	}
+	fmt.Println("Required API routes are present in the schema.")
+	fmt.Println("WARNING: OAuth, templates, ingress, registration and activation policies require live operator verification.")
 	return nil
 }

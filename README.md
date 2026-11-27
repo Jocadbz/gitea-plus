@@ -27,8 +27,8 @@ The current server exposes liveness at `/-/plus/healthz`, readiness at
 frontend assets. Readiness checks the direct peer address:
 a loopback reverse proxy must explicitly block public access to that route.
 No template
-hooks are installed. `doctor --config ./config.toml` checks only the upstream
-version endpoint; it does **not** certify compatibility. The reported Gitea
+hooks are installed. `doctor --config ./config.toml` checks the upstream
+version and selected API routes; it does **not** certify compatibility. The reported Gitea
 version has been verified, but OAuth, registration, and template contracts have
 not been fully verified.
 

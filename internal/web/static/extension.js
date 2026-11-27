@@ -1,6 +1,29 @@
 "use strict";
 
 (() => {
+  const navbar = document.querySelector("#navbar .navbar-left");
+  if (navbar && !navbar.querySelector(".gp-settings-link")) {
+    fetch("/-/plus/api/v1/me", { cache: "no-store" })
+      .then(async (response) => {
+        if (response.status !== 200 && response.status !== 401) return;
+        const link = document.createElement("a");
+        link.className = "item gp-settings-link";
+        link.href = "/-/plus/settings";
+        link.textContent = "Plus settings";
+        navbar.append(link);
+        if (response.ok) {
+          const me = await response.json();
+          if (me.is_admin === true) {
+            const admin = document.createElement("a");
+            admin.className = "item gp-admin-link";
+            admin.href = "/-/plus/admin";
+            admin.textContent = "Plus admin";
+            navbar.append(admin);
+          }
+        }
+      })
+      .catch(() => {});
+  }
   // This marker was observed on the target's personal profile. If Gitea
   // changes its markup, do nothing rather than affecting another page.
   const profile = document.querySelector(".page-content.user.profile");
