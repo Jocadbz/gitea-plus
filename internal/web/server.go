@@ -72,6 +72,15 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		}
 		_ = tmpl.Execute(w, current)
 	})
+	mux.HandleFunc("GET /-/plus/api/v1/landing", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(struct {
+			Title   string `json:"title"`
+			Intro   string `json:"intro"`
+			Website string `json:"website"`
+		}{landing.Title, landing.Intro, landing.Website})
+	})
 	if a != nil {
 		mux.HandleFunc("GET /-/plus/auth/login", limitRequests(a.login))
 		mux.HandleFunc("GET /-/plus/auth/callback", limitRequests(a.callback))

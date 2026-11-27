@@ -1,6 +1,26 @@
 "use strict";
 
 (() => {
+  const home = document.querySelector("[data-gp-home]");
+  if (home) {
+    fetch("/-/plus/api/v1/landing", { cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error("Landing unavailable");
+        return response.json();
+      })
+      .then((data) => {
+        const title = home.querySelector("[data-gp-home-title]");
+        const intro = home.querySelector("[data-gp-home-intro]");
+        const website = home.querySelector("[data-gp-home-website]");
+        if (title && typeof data.title === "string") title.textContent = data.title;
+        if (intro && typeof data.intro === "string") intro.textContent = data.intro;
+        if (website && typeof data.website === "string") {
+          const parsed = new URL(data.website);
+          if (parsed.protocol === "https:") website.href = parsed.href;
+        }
+      })
+      .catch(() => {});
+  }
   const navbar = document.querySelector("#navbar .navbar-left");
   if (navbar && !navbar.querySelector(".gp-settings-link")) {
     fetch("/-/plus/api/v1/me", { cache: "no-store" })
