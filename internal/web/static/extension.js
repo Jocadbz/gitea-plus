@@ -252,6 +252,7 @@
           const row = document.createElement("li");
           row.textContent = badge.title;
           row.title = badge.description;
+          row.setAttribute("aria-label", `${badge.title}: ${badge.description}`);
           list.append(row);
         }
         sectionBadges.append(list);

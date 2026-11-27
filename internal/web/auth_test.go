@@ -170,6 +170,17 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	if imageResponse.Code != 200 || imageResponse.Header().Get("Content-Type") != "image/png" || imageResponse.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("banner response: %d", imageResponse.Code)
 	}
+	if _, err := db.Exec(`INSERT INTO feature_flags(name,enabled) VALUES('banners',0)`); err != nil {
+		t.Fatal(err)
+	}
+	imageResponse = httptest.NewRecorder()
+	h.ServeHTTP(imageResponse, httptest.NewRequest("GET", profile.Banner.URL, nil))
+	if imageResponse.Code != http.StatusNotFound {
+		t.Fatalf("disabled banner remained available: %d", imageResponse.Code)
+	}
+	if _, err := db.Exec(`UPDATE feature_flags SET enabled=1 WHERE name='banners'`); err != nil {
+		t.Fatal(err)
+	}
 	public.Store(false)
 	imageResponse = httptest.NewRecorder()
 	h.ServeHTTP(imageResponse, httptest.NewRequest("GET", profile.Banner.URL, nil))
