@@ -245,6 +245,6 @@ func doctor(c config.Config) error {
 		}
 	}
 	fmt.Println("Required API routes are present in the schema.")
-	fmt.Println("WARNING: OAuth, templates, ingress, registration and activation policies require live operator verification.")
+	fmt.Println("WARNING: OAuth, profile templates and ingress require live operator verification.")
 	return nil
 }
