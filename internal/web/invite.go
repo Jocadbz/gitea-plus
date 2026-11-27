@@ -52,6 +52,7 @@ func (a *authHandler) invitePage(w http.ResponseWriter, r *http.Request) {
 func (a *authHandler) redeemInvite(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	enabled, err := featureEnabled(r.Context(), a.db, "invitations")
 	if a.config.ProvisioningToken == "" || err != nil || !enabled {
 		http.Error(w, "registration unavailable", http.StatusServiceUnavailable)
@@ -133,10 +134,11 @@ func (a *authHandler) provision(r *http.Request, username, email, password strin
 		return 0, errors.New("provisioning failed")
 	}
 	var user struct {
-		ID      int64 `json:"id"`
-		IsAdmin *bool `json:"is_admin"`
+		ID      int64  `json:"id"`
+		IsAdmin *bool  `json:"is_admin"`
+		Login   string `json:"login"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&user); err != nil || user.ID <= 0 || user.IsAdmin == nil || *user.IsAdmin {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&user); err != nil || user.ID <= 0 || user.IsAdmin == nil || *user.IsAdmin || !strings.EqualFold(user.Login, username) {
 		return 0, errors.New("provisioning failed")
 	}
 	return user.ID, nil

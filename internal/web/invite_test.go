@@ -24,7 +24,7 @@ func TestInviteCreatesAtMostOneAccount(t *testing.T) {
 		}
 		calls.Add(1)
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"id":55,"is_admin":false}`))
+		_, _ = w.Write([]byte(`{"id":55,"login":"newuser","is_admin":false}`))
 	}))
 	defer server.Close()
 	db, err := store.Open(filepath.Join(t.TempDir(), "invites.db"))
