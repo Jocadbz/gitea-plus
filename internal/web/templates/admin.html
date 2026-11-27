@@ -60,6 +60,14 @@
   {{end}}
   </ul>
   {{end}}
+  {{if .Audit}}
+  <h2>Recent administrative actions</h2>
+  <ul>
+  {{range .Audit}}
+    <li>{{.Created}} UTC — actor {{.Actor}} — {{.Action}} — {{.Target}} — {{.Result}}</li>
+  {{end}}
+  </ul>
+  {{end}}
 </main>
 </body>
 </html>

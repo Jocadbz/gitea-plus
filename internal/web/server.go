@@ -20,6 +20,8 @@ import (
 //go:embed static/* templates/*
 var assets embed.FS
 
+const Version = "0.1.0-dev"
+
 func Handler(db *sql.DB, upstream *gitea.Client) http.Handler {
 	return handler(db, upstream, nil, Landing{})
 }

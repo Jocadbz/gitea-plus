@@ -22,6 +22,8 @@ import (
 func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	var admin atomic.Bool
 	admin.Store(true)
+	var public atomic.Bool
+	public.Store(true)
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/login/oauth/access_token":
@@ -35,7 +37,11 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "login": "alice", "is_admin": admin.Load(), "active": true, "prohibit_login": false})
 		case "/api/v1/users/alice":
-			_, _ = w.Write([]byte(`{"id":42,"login":"alice","visibility":"public","type":"User"}`))
+			if public.Load() {
+				_, _ = w.Write([]byte(`{"id":42,"login":"alice","visibility":"public","type":"User"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"id":42,"login":"alice","visibility":"private","type":"User"}`))
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -163,6 +169,12 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	h.ServeHTTP(imageResponse, httptest.NewRequest("GET", profile.Banner.URL, nil))
 	if imageResponse.Code != 200 || imageResponse.Header().Get("Content-Type") != "image/png" || imageResponse.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("banner response: %d", imageResponse.Code)
+	}
+	public.Store(false)
+	imageResponse = httptest.NewRecorder()
+	h.ServeHTTP(imageResponse, httptest.NewRequest("GET", profile.Banner.URL, nil))
+	if imageResponse.Code != http.StatusNotFound {
+		t.Fatalf("private banner remained available: %d", imageResponse.Code)
 	}
 	replay := httptest.NewRecorder()
 	h.ServeHTTP(replay, callback)

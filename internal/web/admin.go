@@ -22,6 +22,12 @@ type adminData struct {
 	InviteEnabled   bool
 	Invites         []inviteRow
 	Features        []featureRow
+	Audit           []auditRow
+}
+
+type auditRow struct {
+	Actor, Action, Target, Result string
+	Created                       int64
 }
 
 type featureRow struct {
@@ -72,6 +78,25 @@ func (a *authHandler) adminPage(w http.ResponseWriter, r *http.Request) {
 		data.Invites = append(data.Invites, item)
 	}
 	if err := rows.Err(); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	rows.Close()
+	audit, err := a.db.QueryContext(r.Context(), `SELECT COALESCE(CAST(actor_user_id AS TEXT),'system'), action, target_type || ':' || target_id, result, created_at FROM audit_events ORDER BY id DESC LIMIT 50`)
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer audit.Close()
+	for audit.Next() {
+		var row auditRow
+		if err := audit.Scan(&row.Actor, &row.Action, &row.Target, &row.Result, &row.Created); err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		data.Audit = append(data.Audit, row)
+	}
+	if err := audit.Err(); err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -150,7 +175,7 @@ func (a *authHandler) adminStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"database": "ok", "migrations": count, "automatic_provisioning": a.config.ProvisioningToken != "" && invitesEnabled})
+	_ = json.NewEncoder(w).Encode(map[string]any{"version": Version, "database": "ok", "migrations": count, "automatic_provisioning": a.config.ProvisioningToken != "" && invitesEnabled})
 }
 
 func (a *authHandler) manageInvite(w http.ResponseWriter, r *http.Request) {

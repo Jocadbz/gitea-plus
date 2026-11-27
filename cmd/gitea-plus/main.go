@@ -24,8 +24,6 @@ import (
 	"gitea-plus/internal/web"
 )
 
-const version = "0.1.0-dev"
-
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		slog.Error("command failed", "error", err)
@@ -39,7 +37,7 @@ func run(args []string) error {
 		return nil
 	}
 	if args[0] == "version" {
-		fmt.Println(version)
+		fmt.Println(web.Version)
 		return nil
 	}
 	if args[0] == "keygen" {
@@ -215,7 +213,8 @@ func doctor(c config.Config) error {
 		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: config.HTTPTimeout}).DialContext},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	resp, err := client.Get(c.Gitea.BaseURL + "/api/v1/version")
+	baseURL := strings.TrimSuffix(c.Gitea.BaseURL, "/")
+	resp, err := client.Get(baseURL + "/api/v1/version")
 	if err != nil {
 		return errors.New("Gitea version endpoint unavailable; live compatibility unverified")
 	}
@@ -230,7 +229,7 @@ func doctor(c config.Config) error {
 		return errors.New("Gitea version response invalid; live compatibility unverified")
 	}
 	fmt.Printf("Gitea reports version: %s\n", v.Version)
-	schemaResp, err := client.Get(c.Gitea.BaseURL + "/swagger.v1.json")
+	schemaResp, err := client.Get(baseURL + "/swagger.v1.json")
 	if err != nil || schemaResp.StatusCode != http.StatusOK {
 		if schemaResp != nil {
 			schemaResp.Body.Close()
