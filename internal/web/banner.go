@@ -22,6 +22,11 @@ func (a *authHandler) banner(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
+	enabled, err := featureEnabled(r.Context(), a.db, "banners")
+	if err != nil || !enabled {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method == http.MethodDelete || r.URL.Path == "/-/plus/banner/remove" {
 		csrf := r.Header.Get("X-CSRF-Token")
 		if r.Method == http.MethodPost {
@@ -95,6 +100,11 @@ func (a *authHandler) banner(w http.ResponseWriter, r *http.Request) {
 func publicBanner(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		enabled, err := featureEnabled(r.Context(), db, "banners")
+		if err != nil || !enabled {
+			http.NotFound(w, r)
+			return
+		}
 		user, err := upstream.User(r.Context(), r.PathValue("login"))
 		if errors.Is(err, gitea.ErrNotPublic) {
 			http.NotFound(w, r)

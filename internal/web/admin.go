@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"strconv"
+	"time"
 
 	"gitea-plus/internal/auth"
 	"gitea-plus/internal/invites"
@@ -20,6 +21,12 @@ type adminData struct {
 	CSRF, InviteURL string
 	InviteEnabled   bool
 	Invites         []inviteRow
+	Features        []featureRow
+}
+
+type featureRow struct {
+	Name    string
+	Enabled bool
 }
 
 func (a *authHandler) admin(r *http.Request) (auth.Session, int64, bool) {
@@ -39,6 +46,17 @@ func (a *authHandler) adminPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := adminData{CSRF: session.CSRFToken, InviteEnabled: a.config.ProvisioningToken != ""}
+	for _, name := range []string{"banners", "statistics", "badges", "invitations"} {
+		enabled, err := featureEnabled(r.Context(), a.db, name)
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		data.Features = append(data.Features, featureRow{Name: name, Enabled: enabled})
+		if name == "invitations" {
+			data.InviteEnabled = data.InviteEnabled && enabled
+		}
+	}
 	rows, err := a.db.QueryContext(r.Context(), `SELECT id,state,COALESCE(requested_login,''),expires_at FROM invites ORDER BY created_at DESC LIMIT 100`)
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -66,6 +84,51 @@ func (a *authHandler) adminPage(w http.ResponseWriter, r *http.Request) {
 	_ = tmpl.Execute(w, data)
 }
 
+func (a *authHandler) setFeature(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	session, actor, ok := a.admin(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.PostForm.Get("csrf")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	name := r.PostForm.Get("name")
+	switch name {
+	case "banners", "statistics", "badges", "invitations":
+	default:
+		http.Error(w, "invalid feature", http.StatusBadRequest)
+		return
+	}
+	value := r.PostForm.Get("enabled")
+	if value != "0" && value != "1" {
+		http.Error(w, "invalid feature", http.StatusBadRequest)
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(r.Context(), `INSERT INTO feature_flags(name,enabled) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled`, name, value); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `INSERT INTO audit_events(actor_user_id,action,target_type,target_id,result,created_at,safe_detail) VALUES(?,'feature.set','feature',?,'success',?,?)`, actor, name, time.Now().UTC().Unix(), value); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, "/-/plus/admin", http.StatusSeeOther)
+}
+
 func (a *authHandler) adminStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, _, ok := a.admin(r); !ok {
@@ -81,8 +144,13 @@ func (a *authHandler) adminStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	invitesEnabled, err := featureEnabled(r.Context(), a.db, "invitations")
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"database": "ok", "migrations": count, "automatic_provisioning": a.config.ProvisioningToken != ""})
+	_ = json.NewEncoder(w).Encode(map[string]any{"database": "ok", "migrations": count, "automatic_provisioning": a.config.ProvisioningToken != "" && invitesEnabled})
 }
 
 func (a *authHandler) manageInvite(w http.ResponseWriter, r *http.Request) {

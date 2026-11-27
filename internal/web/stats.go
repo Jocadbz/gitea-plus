@@ -21,6 +21,11 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
+		enabled, err := featureEnabled(ctx, db, "statistics")
+		if err != nil || !enabled {
+			http.NotFound(w, r)
+			return
+		}
 		user, err := upstream.User(ctx, r.PathValue("login"))
 		if errors.Is(err, gitea.ErrNotPublic) {
 			http.NotFound(w, r)
@@ -123,6 +128,16 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		enabled, err = featureEnabled(ctx, db, "statistics")
+		if err != nil || !enabled {
+			http.NotFound(w, r)
+			return
+		}
+		badgesEnabled, err := featureEnabled(ctx, db, "badges")
+		if err != nil {
+			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		items, total := stats.Languages(totals)
 		if items == nil {
 			items = []stats.Language{}
@@ -149,7 +164,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			weekly = map[string]any{"status": weeklyStatus, "weeks": activity.Weeks, "missing_commit_stats": activity.MissingDiffStats}
 		}
 		awards := []badges.Badge{}
-		if badgesVisible {
+		if badgesVisible && badgesEnabled {
 			awards = badges.Evaluate(time.Now(), badges.Facts{
 				RepositoriesComplete: true, RepositoryCount: len(first.Items),
 				CommitsComplete: activityAvailable && activityComplete && unresolved == 0,

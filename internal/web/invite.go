@@ -28,7 +28,8 @@ func (a *authHandler) invitePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-	if a.config.ProvisioningToken == "" {
+	enabled, err := featureEnabled(r.Context(), a.db, "invitations")
+	if a.config.ProvisioningToken == "" || err != nil || !enabled {
 		http.Error(w, "registration unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -51,7 +52,8 @@ func (a *authHandler) invitePage(w http.ResponseWriter, r *http.Request) {
 func (a *authHandler) redeemInvite(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if a.config.ProvisioningToken == "" {
+	enabled, err := featureEnabled(r.Context(), a.db, "invitations")
+	if a.config.ProvisioningToken == "" || err != nil || !enabled {
 		http.Error(w, "registration unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -80,6 +82,12 @@ func (a *authHandler) redeemInvite(w http.ResponseWriter, r *http.Request) {
 	id, attempt, err := book.Reserve(r.Context(), r.PostForm.Get("token"), username)
 	if err != nil {
 		http.Error(w, "invitation unavailable", http.StatusBadRequest)
+		return
+	}
+	enabled, err = featureEnabled(r.Context(), a.db, "invitations")
+	if err != nil || !enabled {
+		_ = book.MarkUncertain(r.Context(), id, attempt)
+		http.Error(w, "registration unavailable; contact an administrator", http.StatusServiceUnavailable)
 		return
 	}
 	// An upstream timeout, rejection, invalid response, or local error is
@@ -139,7 +147,8 @@ func (a *authHandler) createInvite(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	session, actor, ok := a.admin(r)
-	if !ok || a.config.ProvisioningToken == "" {
+	enabled, err := featureEnabled(r.Context(), a.db, "invitations")
+	if !ok || a.config.ProvisioningToken == "" || err != nil || !enabled {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

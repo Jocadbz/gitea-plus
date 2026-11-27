@@ -63,7 +63,14 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = tmpl.Execute(w, landing)
+		current := landing
+		if current.InvitesEnabled && db != nil {
+			enabled, err := featureEnabled(r.Context(), db, "invitations")
+			if err != nil || !enabled {
+				current.InvitesEnabled = false
+			}
+		}
+		_ = tmpl.Execute(w, current)
 	})
 	if a != nil {
 		mux.HandleFunc("GET /-/plus/auth/login", limitRequests(a.login))
@@ -81,6 +88,7 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		mux.HandleFunc("GET /-/plus/api/v1/admin/status", a.adminStatus)
 		mux.HandleFunc("POST /-/plus/admin/invites", limitRequests(a.createInvite))
 		mux.HandleFunc("POST /-/plus/admin/invites/{id}", limitRequests(a.manageInvite))
+		mux.HandleFunc("POST /-/plus/admin/features", limitRequests(a.setFeature))
 		mux.HandleFunc("GET /-/plus/invite", limitRequests(a.invitePage))
 		mux.HandleFunc("POST /-/plus/invite", limitRequests(a.redeemInvite))
 	}
@@ -167,16 +175,23 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		}
 		var accent *string
 		if db != nil {
-			var revision, alt string
-			err := db.QueryRowContext(r.Context(), `SELECT revision,alt FROM banners WHERE user_id=?`, user.ID).Scan(&revision, &alt)
-			if err == nil {
-				banner = &struct {
-					URL string `json:"url"`
-					Alt string `json:"alt"`
-				}{URL: "/-/plus/api/v1/profiles/" + url.PathEscape(user.Login) + "/banner/" + url.PathEscape(revision), Alt: alt}
-			} else if !errors.Is(err, sql.ErrNoRows) {
+			bannerEnabled, err := featureEnabled(r.Context(), db, "banners")
+			if err != nil {
 				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
+			}
+			var revision, alt string
+			if bannerEnabled {
+				err = db.QueryRowContext(r.Context(), `SELECT revision,alt FROM banners WHERE user_id=?`, user.ID).Scan(&revision, &alt)
+				if err == nil {
+					banner = &struct {
+						URL string `json:"url"`
+						Alt string `json:"alt"`
+					}{URL: "/-/plus/api/v1/profiles/" + url.PathEscape(user.Login) + "/banner/" + url.PathEscape(revision), Alt: alt}
+				} else if !errors.Is(err, sql.ErrNoRows) {
+					http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					return
+				}
 			}
 			var value sql.NullString
 			err = db.QueryRowContext(r.Context(), `SELECT accent FROM profiles WHERE user_id=?`, user.ID).Scan(&value)

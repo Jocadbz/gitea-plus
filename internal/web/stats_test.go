@@ -72,4 +72,12 @@ func TestPublicLanguagePrivacy(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "400") {
 		t.Fatalf("visibility change leaked stats: %d %s", rec.Code, rec.Body.String())
 	}
+	change.Store(false)
+	if _, err := db.Exec(`INSERT INTO feature_flags(name,enabled) VALUES('statistics',0)`); err != nil {
+		t.Fatal(err)
+	}
+	rec = request()
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled statistics returned %d", rec.Code)
+	}
 }
