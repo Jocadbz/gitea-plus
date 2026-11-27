@@ -24,6 +24,11 @@ type Config struct {
 		ClientSecretFile string `toml:"client_secret_file"`
 		SessionKeyFile   string `toml:"session_key_file"`
 	} `toml:"oauth"`
+	Invites struct {
+		Enabled                     bool   `toml:"enabled"`
+		AdminTokenFile              string `toml:"admin_token_file"`
+		RegistrationPolicyConfirmed bool   `toml:"registration_policy_confirmed"`
+	} `toml:"invites"`
 	Storage struct {
 		Database string `toml:"database"`
 	} `toml:"storage"`
@@ -64,6 +69,12 @@ func (c Config) Validate() error {
 	u, err = url.Parse(c.Gitea.BaseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
 		return fmt.Errorf("gitea.base_url must be an HTTP(S) origin without a path")
+	}
+	if c.Invites.Enabled {
+		ip := net.ParseIP(u.Hostname())
+		if ip == nil || !ip.IsLoopback() || !c.Invites.RegistrationPolicyConfirmed || c.Invites.AdminTokenFile == "" || c.OAuth.ClientID == "" {
+			return fmt.Errorf("invitations require loopback Gitea, OAuth, an admin token file and confirmed registration policy")
+		}
 	}
 	if c.Storage.Database == "" || c.Storage.Database == ":memory:" {
 		return fmt.Errorf("storage.database must be a persistent database path")

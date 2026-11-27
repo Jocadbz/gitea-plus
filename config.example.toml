@@ -19,3 +19,11 @@ website = "https://jocadbz.xyz"
 # client_id = "REPLACE_ME"
 # client_secret_file = "/etc/gitea-plus/secrets/oauth-client-secret"
 # session_key_file = "/etc/gitea-plus/secrets/session-key"
+
+# Disabled by default. Enable only after verifying that native registration and
+# external auto-provisioning are disabled, and that admin-created users follow
+# the instance's activation and password policies.
+# [invites]
+# enabled = true
+# registration_policy_confirmed = true
+# admin_token_file = "/etc/gitea-plus/secrets/provisioning-token"

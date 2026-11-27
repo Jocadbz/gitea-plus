@@ -65,8 +65,8 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		_ = tmpl.Execute(w, landing)
 	})
 	if a != nil {
-		mux.HandleFunc("GET /-/plus/auth/login", a.login)
-		mux.HandleFunc("GET /-/plus/auth/callback", a.callback)
+		mux.HandleFunc("GET /-/plus/auth/login", limitRequests(a.login))
+		mux.HandleFunc("GET /-/plus/auth/callback", limitRequests(a.callback))
 		mux.HandleFunc("POST /-/plus/auth/logout", a.logout)
 		mux.HandleFunc("GET /-/plus/api/v1/me", a.me)
 		mux.HandleFunc("GET /-/plus/api/v1/me/settings", a.settings)
@@ -78,10 +78,14 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		mux.HandleFunc("POST /-/plus/banner/remove", a.banner)
 		mux.HandleFunc("GET /-/plus/admin", a.adminPage)
 		mux.HandleFunc("GET /-/plus/api/v1/admin/status", a.adminStatus)
+		mux.HandleFunc("POST /-/plus/admin/invites", limitRequests(a.createInvite))
+		mux.HandleFunc("POST /-/plus/admin/invites/{id}", limitRequests(a.manageInvite))
+		mux.HandleFunc("GET /-/plus/invite", limitRequests(a.invitePage))
+		mux.HandleFunc("POST /-/plus/invite", limitRequests(a.redeemInvite))
 	}
 	if db != nil && upstream != nil {
 		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/banner/{revision}", publicBanner(db, upstream))
-		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/stats", limitStats(publicStats(db, upstream)))
+		mux.HandleFunc("GET /-/plus/api/v1/profiles/{login}/stats", limitRequests(publicStats(db, upstream)))
 	}
 	mux.HandleFunc("GET /-/plus/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -108,7 +112,7 @@ func handler(db *sql.DB, upstream *gitea.Client, a *authHandler, landing Landing
 		switch name {
 		case "extension.css":
 			contentType = "text/css; charset=utf-8"
-		case "extension.js", "settings.js":
+		case "extension.js", "settings.js", "invite.js":
 			contentType = "text/javascript; charset=utf-8"
 		default:
 			http.NotFound(w, r)

@@ -9,8 +9,47 @@
 <body class="gp-page">
 <main class="gp-root">
   <h1>Gitea Plus administration</h1>
-  <p>Automatic account provisioning is currently unavailable. Native Gitea registration must remain disabled.</p>
+  <p>Native Gitea registration must remain disabled.</p>
   <p><a href="/-/plus/api/v1/admin/status">Companion status</a> · <a href="/-/plus/settings">Settings</a></p>
+  {{if .InviteEnabled}}
+  <form method="post" action="/-/plus/admin/invites">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Create seven-day invitation</button>
+  </form>
+  {{if .InviteURL}}
+  <p>Copy this single-use bearer link now. It cannot be shown again.</p>
+  <code>{{.InviteURL}}</code>
+  {{end}}
+  {{else}}
+  <p>Invitation provisioning is disabled until registration and activation policies are verified.</p>
+  {{end}}
+  {{if .Invites}}
+  <h2>Recent invitations</h2>
+  <p>For uncertain attempts, inspect Gitea first. Enter the verified created user ID, or leave it blank to revoke after investigation. A revoked invitation cannot be reused.</p>
+  <ul>
+  {{range .Invites}}
+    <li>
+      <code>{{.ID}}</code> — {{.State}} {{if .Login}}({{.Login}}){{end}}
+      {{if eq .State "available"}}
+      <form method="post" action="/-/plus/admin/invites/{{.ID}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="action" value="revoke">
+        <button type="submit">Revoke</button>
+      </form>
+      {{end}}
+      {{if eq .State "uncertain"}}
+      <form method="post" action="/-/plus/admin/invites/{{.ID}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="action" value="resolve">
+        <label>Verified user ID (optional) <input name="user_id" type="number" min="1"></label>
+        <label>Investigation reason <input name="reason" maxlength="500" required></label>
+        <button type="submit">Resolve</button>
+      </form>
+      {{end}}
+    </li>
+  {{end}}
+  </ul>
+  {{end}}
 </main>
 </body>
 </html>

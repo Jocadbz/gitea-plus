@@ -2,11 +2,25 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"html/template"
 	"net/http"
+	"strconv"
 
 	"gitea-plus/internal/auth"
+	"gitea-plus/internal/invites"
 )
+
+type inviteRow struct {
+	ID, State, Login string
+	Expires          int64
+}
+
+type adminData struct {
+	CSRF, InviteURL string
+	InviteEnabled   bool
+	Invites         []inviteRow
+}
 
 func (a *authHandler) admin(r *http.Request) (auth.Session, int64, bool) {
 	session, identity, err := a.authenticate(r)
@@ -24,16 +38,32 @@ func (a *authHandler) adminPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	data := adminData{CSRF: session.CSRFToken, InviteEnabled: a.config.ProvisioningToken != ""}
+	rows, err := a.db.QueryContext(r.Context(), `SELECT id,state,COALESCE(requested_login,''),expires_at FROM invites ORDER BY created_at DESC LIMIT 100`)
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item inviteRow
+		if err := rows.Scan(&item.ID, &item.State, &item.Login, &item.Expires); err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		data.Invites = append(data.Invites, item)
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	tmpl, err := template.ParseFS(assets, "templates/admin.html")
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = tmpl.Execute(w, struct {
-		CSRF      string
-		InviteURL string
-	}{CSRF: session.CSRFToken})
+	_ = tmpl.Execute(w, data)
 }
 
 func (a *authHandler) adminStatus(w http.ResponseWriter, r *http.Request) {
@@ -52,5 +82,46 @@ func (a *authHandler) adminStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"database": "ok", "migrations": count, "automatic_provisioning": false})
+	_ = json.NewEncoder(w).Encode(map[string]any{"database": "ok", "migrations": count, "automatic_provisioning": a.config.ProvisioningToken != ""})
+}
+
+func (a *authHandler) manageInvite(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	session, actor, ok := a.admin(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.PostForm.Get("csrf")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	book := invites.Store{DB: a.db}
+	var err error
+	if r.PostForm.Get("action") == "revoke" {
+		err = book.Revoke(r.Context(), r.PathValue("id"), actor)
+	} else if r.PostForm.Get("action") == "resolve" {
+		userID := int64(0)
+		if value := r.PostForm.Get("user_id"); value != "" {
+			userID, err = strconv.ParseInt(value, 10, 64)
+			if err != nil || userID <= 0 {
+				http.Error(w, "invalid user ID", http.StatusUnprocessableEntity)
+				return
+			}
+		}
+		err = book.Resolve(r.Context(), r.PathValue("id"), actor, userID, r.PostForm.Get("reason"))
+	} else {
+		http.Error(w, "invalid action", http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, invites.ErrUnavailable) {
+		http.Error(w, "invitation unavailable", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, "/-/plus/admin", http.StatusSeeOther)
 }

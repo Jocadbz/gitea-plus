@@ -23,11 +23,12 @@ const preCookie = "gp_oauth_binding"
 
 // OAuthConfig must contain values from the operator's trusted configuration.
 type OAuthConfig struct {
-	PublicOrigin string
-	Upstream     string
-	ClientID     string
-	ClientSecret string
-	Key          []byte
+	PublicOrigin      string
+	Upstream          string
+	ClientID          string
+	ClientSecret      string
+	Key               []byte
+	ProvisioningToken string
 }
 
 type authHandler struct {

@@ -123,6 +123,54 @@ func (s Store) ConfirmCreated(ctx context.Context, id, attempt string, userID in
 	return nil
 }
 
+// MarkUncertain permanently blocks reuse after an ambiguous upstream outcome.
+func (s Store) MarkUncertain(ctx context.Context, id, attempt string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE invites SET state='uncertain' WHERE id=? AND attempt_id=? AND state='reserved'`, id, attempt)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// Resolve records an administrator's manual investigation. A nonzero user ID
+// marks confirmed creation; zero revokes the uncertain invitation.
+func (s Store) Resolve(ctx context.Context, id string, actor, userID int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if id == "" || actor <= 0 || userID < 0 || reason == "" || len(reason) > 500 {
+		return ErrUnavailable
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := s.now().Unix()
+	var result sql.Result
+	if userID > 0 {
+		result, err = tx.ExecContext(ctx, `UPDATE invites SET state='consumed', consumed_user_id=?, consumed_at=? WHERE id=? AND state='uncertain'`, userID, now, id)
+	} else {
+		result, err = tx.ExecContext(ctx, `UPDATE invites SET state='revoked', revoked_at=? WHERE id=? AND state='uncertain'`, now, id)
+	}
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n != 1 {
+		return ErrUnavailable
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_events(actor_user_id,action,target_type,target_id,result,created_at,safe_detail) VALUES (?,'invite.resolve','invite',?,'success',?,?)`, actor, id, now, reason); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Revoke refuses reservations and consumed invitations. The actor must have
 // been verified as an administrator by the caller.
 func (s Store) Revoke(ctx context.Context, id string, actor int64) error {

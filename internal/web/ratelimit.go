@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// limitStats bounds expensive anonymous collections. Behind a reverse proxy,
+// limitRequests bounds expensive or sensitive requests. Behind a reverse proxy,
 // the direct proxy address shares the budget; forwarded headers are not
 // trusted. The small-server default can be revisited after ingress is verified.
-func limitStats(next http.HandlerFunc) http.HandlerFunc {
+func limitRequests(next http.HandlerFunc) http.HandlerFunc {
 	type entry struct {
 		start time.Time
 		count int

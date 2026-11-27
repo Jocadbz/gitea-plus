@@ -3,8 +3,9 @@
 Gitea Plus is an **experimental, unfinished** companion. Do not deploy it to
 production yet. OAuth, settings, profile banners, account age, and public
 statistics have initial implementations, but OAuth and frontend integration
-have not been tested against the live instance. Invitation redemption and
-several administration and integration features remain incomplete. See
+have not been tested against the live instance. Invitation redemption is
+disabled by default and has only been tested against mocks; several
+administration and integration features remain incomplete. See
 `GITEA_PLUS_CODEX_PROMPT.md` for the functional requirements.
 
 ## Local development
@@ -34,3 +35,13 @@ Statistics are collected anonymously, on demand, with a fixed scan budget.
 Incomplete histories and missing commit facts are marked partial. Results are
 not cached and are withheld if source visibility changes during collection.
 Large instances or histories may hit the time and page limits.
+
+Invitations require explicit configuration and a separate administrator token.
+Before enabling them, an operator must verify that native self-registration
+and external auto-provisioning are disabled and that Gitea's administrator
+creation API is compatible with the instance's activation, email, and password
+policies. A supplied email is not proof of mailbox ownership. Gitea Plus never
+enables native registration. A provisioning failure leaves an invitation
+uncertain; inspect Gitea before resolving or revoking it in the admin page.
+See `SECURITY.md`; do not enable this against production until the complete
+flow has been verified in an isolated instance.
