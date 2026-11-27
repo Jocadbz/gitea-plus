@@ -26,6 +26,11 @@
   font-size: 1rem;
   margin: 0;
 }
+.gp-root.gp-biography-heading {
+  margin: 1rem 0 .5rem;
+  padding: 0;
+  font-size: 1.1rem;
+}
 .gp-root.gp-activity {
   margin: 1rem 0;
   overflow-x: auto;

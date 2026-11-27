@@ -1,0 +1,8 @@
+/gitea-plus
+/config.toml
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/secrets/

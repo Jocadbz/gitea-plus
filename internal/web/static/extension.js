@@ -5,6 +5,7 @@
   // changes its markup, do nothing rather than affecting another page.
   const profile = document.querySelector(".page-content.user.profile");
   const card = profile && profile.querySelector("#profile-avatar-card");
+  const bio = profile && profile.querySelector("#readme_profile");
   const parts = location.pathname.split("/").filter(Boolean);
   if (!card || parts.length !== 1 || card.querySelector(".gp-account-age")) return;
 
@@ -15,6 +16,12 @@
     return;
   }
   if (!login || login.includes("/") || login.includes("\\")) return;
+  if (bio && !profile.querySelector(".gp-biography-heading")) {
+    const heading = document.createElement("h2");
+    heading.className = "gp-root gp-biography-heading";
+    heading.textContent = "Biography";
+    bio.before(heading);
+  }
 
   fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login), { cache: "no-store" })
     .then((response) => {
@@ -58,7 +65,7 @@
     })
     .then((data) => {
       if (!data.languages || data.languages.status !== "ready" ||
-          !Array.isArray(data.languages.items) || card.parentElement.querySelector(".gp-languages")) return;
+          !Array.isArray(data.languages.items) || profile.querySelector(".gp-languages")) return;
       const section = document.createElement("section");
       section.className = "gp-root gp-languages";
       const heading = document.createElement("h2");
@@ -81,7 +88,7 @@
         }
         section.append(list);
       }
-      card.after(section);
+      (bio || card).after(section);
 
       if (data.calendar && Array.isArray(data.calendar.days)) {
         const activity = document.createElement("section");
@@ -161,7 +168,7 @@
           list.append(row);
         }
         sectionBadges.append(list);
-        card.parentElement.append(sectionBadges);
+        (profile.querySelector(".gp-activity") || section).after(sectionBadges);
       }
     })
     .catch(() => {});

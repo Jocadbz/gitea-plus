@@ -82,7 +82,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	landing := web.Landing{Title: c.Landing.Title, Intro: c.Landing.Intro, Website: c.Landing.Website}
+	landing := web.Landing{Title: c.Landing.Title, Intro: c.Landing.Intro, Website: c.Landing.Website, InvitesEnabled: c.Invites.Enabled}
 	handler := web.HandlerWithLanding(db, upstream, landing)
 	if c.OAuth.ClientID != "" {
 		secret, err := os.ReadFile(c.OAuth.ClientSecretFile)

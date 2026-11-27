@@ -36,6 +36,7 @@ func HandlerWithOAuth(db *sql.DB, upstream *gitea.Client, cfg OAuthConfig, landi
 
 type Landing struct {
 	Title, Intro, Website string
+	InvitesEnabled        bool
 }
 
 func HandlerWithLanding(db *sql.DB, upstream *gitea.Client, landing Landing) http.Handler {
