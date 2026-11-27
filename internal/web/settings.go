@@ -113,10 +113,10 @@ func (a *authHandler) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		var input struct {
-			Accent        *string `json:"accent"`
-			StatsVisible  *bool   `json:"stats_visible"`
-			BadgesVisible *bool   `json:"badges_visible"`
-			Version       *int64  `json:"version"`
+			Accent        json.RawMessage `json:"accent"`
+			StatsVisible  *bool           `json:"stats_visible"`
+			BadgesVisible *bool           `json:"badges_visible"`
+			Version       *int64          `json:"version"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
@@ -128,12 +128,13 @@ func (a *authHandler) settings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid settings", http.StatusBadRequest)
 			return
 		}
-		if input.Version == nil || *input.Version <= 0 || input.StatsVisible == nil || input.BadgesVisible == nil || (input.Accent != nil && !profiles.ValidAccent(*input.Accent)) {
+		var accent *string
+		if len(input.Accent) == 0 || json.Unmarshal(input.Accent, &accent) != nil || input.Version == nil || *input.Version <= 0 || input.StatsVisible == nil || input.BadgesVisible == nil || (accent != nil && !profiles.ValidAccent(*accent)) {
 			http.Error(w, "invalid settings", http.StatusUnprocessableEntity)
 			return
 		}
 		updated, err := (profiles.SettingsStore{DB: a.db}).Update(r.Context(), profiles.Settings{
-			UserID: identity.ID, Accent: input.Accent, StatsVisible: *input.StatsVisible,
+			UserID: identity.ID, Accent: accent, StatsVisible: *input.StatsVisible,
 			BadgesVisible: *input.BadgesVisible, Version: *input.Version,
 		})
 		if errors.Is(err, profiles.ErrConflict) {
