@@ -118,6 +118,11 @@
       summary.textContent = "Composition of public, owned repositories" +
         (data.languages.status === "partial" ? " (partial coverage)." : ".");
       section.append(summary);
+      if (data.coverage && data.languages.status === "partial") {
+        const coverage = document.createElement("p");
+        coverage.textContent = `${data.coverage.repositories_scanned} of ${data.coverage.repositories_expected} eligible repositories scanned.`;
+        section.append(coverage);
+      }
       if (data.languages.items.length === 0) {
         const empty = document.createElement("p");
         empty.textContent = "No language data available.";
@@ -144,6 +149,11 @@
         summary.textContent = `${data.calendar.total} commits in the last 365 UTC days` +
           (data.calendar.status === "partial" ? " (partial history; counts may be incomplete)." : ".");
         activity.append(summary);
+        if (data.coverage && data.coverage.unresolved_authors > 0) {
+          const warning = document.createElement("p");
+          warning.textContent = `${data.coverage.unresolved_authors} commits have unresolved authors and were not counted.`;
+          activity.append(warning);
+        }
         const grid = document.createElement("div");
         grid.className = "gp-calendar";
         grid.setAttribute("aria-label", summary.textContent);
@@ -166,6 +176,38 @@
         }
         activity.append(grid);
         if (data.weekly && Array.isArray(data.weekly.weeks)) {
+          const svgNS = "http://www.w3.org/2000/svg";
+          const chart = document.createElementNS(svgNS, "svg");
+          const weeks = data.weekly.weeks;
+          const max = Math.max(1, ...weeks.flatMap((week) => [Number(week.additions) || 0, Number(week.deletions) || 0]));
+          chart.setAttribute("viewBox", `0 0 ${Math.max(1, weeks.length * 8)} 110`);
+          chart.setAttribute("role", "img");
+          chart.setAttribute("aria-label", "Weekly additions above and deletions below the baseline. Exact values are in the table.");
+          chart.classList.add("gp-weekly-chart");
+          const baseline = document.createElementNS(svgNS, "line");
+          baseline.setAttribute("x1", "0");
+          baseline.setAttribute("x2", String(weeks.length * 8));
+          baseline.setAttribute("y1", "55");
+          baseline.setAttribute("y2", "55");
+          baseline.setAttribute("stroke", "#dedede");
+          chart.append(baseline);
+          weeks.forEach((week, index) => {
+            for (const [kind, color] of [["additions", "#7dba95"], ["deletions", "#d18585"]]) {
+              const value = Math.max(0, Number(week[kind]) || 0);
+              const height = value / max * 50;
+              const bar = document.createElementNS(svgNS, "rect");
+              bar.setAttribute("x", String(index * 8));
+              bar.setAttribute("y", String(kind === "additions" ? 55 - height : 55));
+              bar.setAttribute("width", "6");
+              bar.setAttribute("height", String(height));
+              bar.setAttribute("fill", color);
+              const tip = document.createElementNS(svgNS, "title");
+              tip.textContent = `${week.start}: ${value} ${kind}`;
+              bar.append(tip);
+              chart.append(bar);
+            }
+          });
+          activity.append(chart);
           const details = document.createElement("details");
           const label = document.createElement("summary");
           label.textContent = "Weekly additions and deletions" +

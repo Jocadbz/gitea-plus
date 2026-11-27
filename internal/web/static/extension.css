@@ -58,6 +58,13 @@
   border-collapse: collapse;
   font-family: "Courier New", monospace;
 }
+.gp-weekly-chart {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  min-width: 20rem;
+  margin-top: 1rem;
+}
 .gp-activity th, .gp-activity td {
   text-align: left;
   padding: .2rem .7rem;
@@ -83,4 +90,12 @@
 .gp-root :focus-visible {
   outline: 2px solid #f1d27c;
   outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .page-content.user.profile .gp-banner {
+    height: 120px;
+  }
+  .gp-root {
+    padding: .75rem;
+  }
 }
