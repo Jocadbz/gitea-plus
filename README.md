@@ -7,6 +7,7 @@ have not been tested against the live instance. Invitation redemption is
 disabled by default and has only been tested against mocks; several
 administration and integration features remain incomplete. See
 `GITEA_PLUS_CODEX_PROMPT.md` for the functional requirements.
+See `docs/operations.md` for the experimental setup and recovery checklist.
 
 ## Local development
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -34,19 +35,48 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-		fmt.Println("Usage: gitea-plus <serve|migrate|doctor|version> [--config PATH]")
+		fmt.Println("Usage: gitea-plus <serve|migrate|doctor|backup|keygen|version> [options]")
 		return nil
 	}
 	if args[0] == "version" {
 		fmt.Println(version)
 		return nil
 	}
+	if args[0] == "keygen" {
+		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
+		output := flags.String("output", "", "new key file (must not exist)")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *output == "" || flags.NArg() != 0 {
+			return errors.New("keygen requires --output")
+		}
+		f, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return errors.New("cannot create key file")
+		}
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			f.Close()
+			os.Remove(*output)
+			return err
+		}
+		_, writeErr := f.Write(key)
+		closeErr := f.Close()
+		if writeErr != nil || closeErr != nil {
+			os.Remove(*output)
+			return errors.New("cannot write key file")
+		}
+		fmt.Println("Key created.")
+		return nil
+	}
 	command := args[0]
-	if command != "serve" && command != "migrate" && command != "doctor" {
+	if command != "serve" && command != "migrate" && command != "doctor" && command != "backup" {
 		return fmt.Errorf("unknown command %q", command)
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	path := flags.String("config", "/etc/gitea-plus/config.toml", "configuration file")
+	output := flags.String("output", "", "backup destination (backup only)")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -63,11 +93,35 @@ func run(args []string) error {
 	if command == "doctor" {
 		return doctor(c)
 	}
+	if command == "backup" {
+		if info, err := os.Stat(c.Storage.Database); err != nil || !info.Mode().IsRegular() {
+			return errors.New("backup source database does not exist or is not a regular file")
+		}
+	}
 	db, err := store.Open(c.Storage.Database)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer db.Close()
+	if command == "backup" {
+		if *output == "" {
+			return errors.New("backup requires --output")
+		}
+		file, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return errors.New("cannot create backup destination")
+		}
+		if err := file.Close(); err != nil {
+			os.Remove(*output)
+			return errors.New("cannot prepare backup destination")
+		}
+		if _, err := db.ExecContext(context.Background(), `VACUUM INTO ?`, *output); err != nil {
+			os.Remove(*output)
+			return fmt.Errorf("backup failed: %w", err)
+		}
+		fmt.Println("Backup created.")
+		return nil
+	}
 	if err := store.Migrate(context.Background(), db); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
