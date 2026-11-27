@@ -107,7 +107,7 @@
       return response.json();
     })
     .then((data) => {
-      if (!data.languages || data.languages.status !== "ready" ||
+      if (!data.languages || !["ready", "partial"].includes(data.languages.status) ||
           !Array.isArray(data.languages.items) || profile.querySelector(".gp-languages")) return;
       const section = document.createElement("section");
       section.className = "gp-root gp-languages";
@@ -115,7 +115,8 @@
       heading.textContent = "Repository languages";
       section.append(heading);
       const summary = document.createElement("p");
-      summary.textContent = "Composition of public, owned repositories.";
+      summary.textContent = "Composition of public, owned repositories" +
+        (data.languages.status === "partial" ? " (partial coverage)." : ".");
       section.append(summary);
       if (data.languages.items.length === 0) {
         const empty = document.createElement("p");

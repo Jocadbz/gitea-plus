@@ -49,7 +49,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			return
 		}
 		first, err := upstream.Repositories(ctx, user, 20)
-		if err != nil || !first.Complete || len(first.Items) > 30 {
+		if err != nil || !first.Complete {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -57,9 +57,14 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 		var commits []stats.Commit
 		heads := make(map[int64]string)
 		activityAvailable := true
-		activityComplete := true
+		selected := first.Items
+		if len(selected) > 10 {
+			selected = selected[:10]
+		}
+		activityComplete := len(selected) == len(first.Items)
+		languagesComplete := activityComplete
 		unresolved := 0
-		for _, repo := range first.Items {
+		for _, repo := range selected {
 			if repo.Empty {
 				continue
 			}
@@ -109,7 +114,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			return
 		}
 		if activityAvailable {
-			for _, repo := range second.Items {
+			for _, repo := range selected {
 				if repo.Empty {
 					continue
 				}
@@ -168,22 +173,26 @@ func publicStats(db *sql.DB, upstream *gitea.Client) http.HandlerFunc {
 			awards = badges.Evaluate(time.Now(), badges.Facts{
 				RepositoriesComplete: true, RepositoryCount: len(first.Items),
 				CommitsComplete: activityAvailable && activityComplete && unresolved == 0,
-				CommitCount:     commitCount, LanguagesComplete: true, Languages: totals,
+				CommitCount:     commitCount, LanguagesComplete: languagesComplete, Languages: totals,
 				AccountCreated: user.Created,
 			}, nil)
 			if awards == nil {
 				awards = []badges.Badge{}
 			}
 		}
+		languageStatus := "ready"
+		if !languagesComplete {
+			languageStatus = "partial"
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"schema_version": 1,
 			"status":         overallStatus,
 			"scope":          "public_owned_default_branches",
-			"languages":      map[string]any{"status": "ready", "total_bytes": total, "items": items},
+			"languages":      map[string]any{"status": languageStatus, "total_bytes": total, "items": items},
 			"calendar":       calendar,
 			"weekly":         weekly,
-			"coverage":       map[string]any{"history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved},
+			"coverage":       map[string]any{"repositories_scanned": len(selected), "repositories_expected": len(first.Items), "history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved},
 			"badges":         awards,
 		})
 	}

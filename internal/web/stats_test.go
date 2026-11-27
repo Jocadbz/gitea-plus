@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,46 @@ import (
 	"gitea-plus/internal/gitea"
 	"gitea-plus/internal/store"
 )
+
+func TestManyRepositoriesYieldPartialStats(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/users/alice":
+			_, _ = w.Write([]byte(`{"id":1,"login":"alice","visibility":"public","type":"User"}`))
+		case r.URL.Path == "/api/v1/users/alice/repos" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte("["))
+			for i := 1; i <= 11; i++ {
+				if i > 1 {
+					_, _ = w.Write([]byte(","))
+				}
+				_, _ = fmt.Fprintf(w, `{"id":%d,"name":"repo%d","default_branch":"main","owner":{"id":1},"private":false,"internal":false,"fork":false,"mirror":false,"empty":true}`, i, i)
+			}
+			_, _ = w.Write([]byte("]"))
+		case r.URL.Path == "/api/v1/users/alice/repos":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	db, err := store.Open(filepath.Join(t.TempDir(), "stats.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	client, err := gitea.NewPublicClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	Handler(db, client).ServeHTTP(rec, httptest.NewRequest("GET", "/-/plus/api/v1/profiles/alice/stats", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"repositories_expected":11`) || !strings.Contains(rec.Body.String(), `"repositories_scanned":10`) || !strings.Contains(rec.Body.String(), `"status":"partial"`) {
+		t.Fatalf("expected partial stats: %d %s", rec.Code, rec.Body.String())
+	}
+}
 
 func TestPublicLanguagePrivacy(t *testing.T) {
 	var repoLists atomic.Int32
