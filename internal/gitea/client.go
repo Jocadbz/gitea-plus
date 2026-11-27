@@ -51,6 +51,36 @@ func NewPublicClient(base string) (*Client, error) {
 	}, nil
 }
 
+// do retries safe reads on network errors, 429, and 5xx. Visibility must still
+// be proven by a successful anonymous response; retries never bypass auth.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	var resp *http.Response
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
+			}
+		}
+		resp, err = c.http.Do(req.Clone(req.Context()))
+		if err != nil {
+			continue
+		}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+			continue
+		}
+		return resp, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 // User returns an identity only when anonymous access explicitly proves a
 // personal account is public. Upstream errors never fall back to credentials.
 func (c *Client) User(ctx context.Context, login string) (PublicUser, error) {
@@ -65,7 +95,7 @@ func (c *Client) User(ctx context.Context, login string) (PublicUser, error) {
 	if err != nil {
 		return result, ErrNotPublic
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return result, fmt.Errorf("public user lookup unavailable: %w", err)
 	}

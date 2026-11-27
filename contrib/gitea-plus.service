@@ -1,5 +1,5 @@
 [Unit]
-Description=Generate Gitea Plus public statistics
+Description=Gitea Plus public profile statistics
 After=network-online.target gitea.service
 Wants=network-online.target
 
@@ -8,6 +8,8 @@ Type=oneshot
 User=gitea
 Group=gitea
 UMask=0022
+StateDirectory=gitea-plus
+StateDirectoryMode=0700
 ExecStart=/usr/local/bin/gitea-plus generate --config /etc/gitea-plus/config.toml
 NoNewPrivileges=true
 PrivateTmp=true
@@ -23,4 +25,4 @@ LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
-TimeoutStartSec=infinity
+TimeoutStartSec=15min

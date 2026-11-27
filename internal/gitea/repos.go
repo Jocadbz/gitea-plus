@@ -44,7 +44,7 @@ func (c *Client) Repositories(ctx context.Context, user PublicUser) (RepositoryL
 		if err != nil {
 			return result, errors.New("invalid repository request")
 		}
-		resp, err := c.http.Do(req)
+		resp, err := c.do(req)
 		if err != nil {
 			return result, errors.New("repository discovery unavailable")
 		}

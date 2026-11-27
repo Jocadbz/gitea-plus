@@ -1,3 +1,6 @@
 [gitea]
 base_url = "http://127.0.0.1:3000"
 custom_dir = "/var/lib/gitea/custom"
+repository_root = "/var/lib/gitea/repositories"
+# Imported upstream projects that are not marked as forks/mirrors can be excluded.
+exclude_repositories = [] # e.g. ["jocadbz/large-upstream-project"]

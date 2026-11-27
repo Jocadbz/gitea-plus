@@ -2,18 +2,19 @@ package config
 
 import (
 	"fmt"
+	"github.com/BurntSushi/toml"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
 	Gitea struct {
-		BaseURL   string `toml:"base_url"`
-		CustomDir string `toml:"custom_dir"`
+		BaseURL             string   `toml:"base_url"`
+		CustomDir           string   `toml:"custom_dir"`
+		RepositoryRoot      string   `toml:"repository_root"`
+		ExcludeRepositories []string `toml:"exclude_repositories"`
 	} `toml:"gitea"`
 }
 
@@ -36,6 +37,18 @@ func Load(path string) (Config, error) {
 	}
 	if info, err := os.Stat(c.Gitea.CustomDir); err != nil || !info.IsDir() {
 		return c, fmt.Errorf("gitea.custom_dir must be an existing directory")
+	}
+	if c.Gitea.RepositoryRoot == "" {
+		c.Gitea.RepositoryRoot = filepath.Join(filepath.Dir(c.Gitea.CustomDir), "repositories")
+	}
+	if !filepath.IsAbs(c.Gitea.RepositoryRoot) || filepath.Clean(c.Gitea.RepositoryRoot) == "/" {
+		return c, fmt.Errorf("gitea.repository_root must be an absolute repository directory")
+	}
+	for _, name := range c.Gitea.ExcludeRepositories {
+		p := strings.Split(name, "/")
+		if len(p) != 2 || p[0] == "" || p[1] == "" {
+			return c, fmt.Errorf("exclusions must be owner/repository")
+		}
 	}
 	return c, nil
 }

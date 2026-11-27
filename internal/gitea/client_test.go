@@ -40,3 +40,23 @@ func TestUserFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestRetriesTransientFailures(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls < 3 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":1,"login":"alice","visibility":"public","type":"User"}`))
+	}))
+	defer server.Close()
+	client, err := NewPublicClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.User(context.Background(), "alice"); err != nil || calls != 3 {
+		t.Fatalf("retry failed: calls=%d err=%v", calls, err)
+	}
+}

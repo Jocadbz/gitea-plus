@@ -42,7 +42,7 @@ func (c *Client) Commits(ctx context.Context, login string, repo Repository, pag
 	if err != nil {
 		return result, errors.New("invalid commit request")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return result, errors.New("commits unavailable")
 	}

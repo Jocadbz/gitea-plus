@@ -25,7 +25,7 @@ func (c *Client) Users(ctx context.Context) ([]PublicUser, error) {
 		if err != nil {
 			return nil, err
 		}
-		resp, err := c.http.Do(req)
+		resp, err := c.do(req)
 		if err != nil {
 			return nil, errors.New("user discovery unavailable")
 		}

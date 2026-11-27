@@ -61,5 +61,9 @@ func run(args []string) error {
 		return err
 	}
 	fmt.Println("Public statistics generated.")
+	if err := frontend.HookInstalled(cfg.Gitea.CustomDir); err != nil {
+		fmt.Fprintln(os.Stderr, "WARNING:", err)
+		fmt.Fprintln(os.Stderr, "WARNING: Gitea must be restarted once after the install command for the profile hook to load.")
+	}
 	return nil
 }

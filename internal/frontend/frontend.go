@@ -1,7 +1,9 @@
 package frontend
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -16,11 +18,28 @@ var files embed.FS
 const marker = ".gitea-plus-managed"
 const begin = "<!-- BEGIN GITEA PLUS MANAGED -->"
 const end = "<!-- END GITEA PLUS MANAGED -->"
-
-const hook = begin + `
+const legacyHook = begin + `
 <link rel="stylesheet" href="/assets/gitea-plus/extension.css">
 <script nonce="{{ctx.CspScriptNonce}}" defer src="/assets/gitea-plus/extension.js"></script>
 ` + end
+
+// hookBlock versions the URLs so frontend updates are not hidden by Gitea's
+// long-lived asset cache.
+func hookBlock() (string, error) {
+	js, err := files.ReadFile("static/extension.js")
+	if err != nil {
+		return "", err
+	}
+	css, err := files.ReadFile("static/extension.css")
+	if err != nil {
+		return "", err
+	}
+	jsSum, cssSum := sha256.Sum256(js), sha256.Sum256(css)
+	return begin + "\n" +
+		`<link rel="stylesheet" href="/assets/gitea-plus/extension.css?v=` + hex.EncodeToString(cssSum[:6]) + `">` + "\n" +
+		`<script nonce="{{ctx.CspScriptNonce}}" defer src="/assets/gitea-plus/extension.js?v=` + hex.EncodeToString(jsSum[:6]) + `"></script>` + "\n" +
+		end, nil
+}
 
 // ManagedDir creates an owned namespace or refuses an unmarked directory.
 func ManagedDir(custom string) (string, error) {
@@ -101,6 +120,10 @@ func Install(custom string) error {
 	if info, statErr := os.Lstat(header); statErr == nil && !info.Mode().IsRegular() {
 		return errors.New("header hook is not a regular file")
 	}
+	hook, err := hookBlock()
+	if err != nil {
+		return err
+	}
 	text := string(existing)
 	startCount, endCount := strings.Count(text, begin), strings.Count(text, end)
 	if startCount != endCount || startCount > 1 {
@@ -109,9 +132,14 @@ func Install(custom string) error {
 	if startCount == 1 {
 		start := strings.Index(text, begin)
 		stop := strings.Index(text, end)
-		if stop < start || text[start:stop+len(end)] != hook {
-			return errors.New("existing Gitea Plus hook differs; resolve it manually")
+		if stop < start {
+			return errors.New("malformed Gitea Plus hook markers")
 		}
+		current := text[start : stop+len(end)]
+		if current != hook && current != legacyHook {
+			return errors.New("existing Gitea Plus hook was modified; resolve it manually")
+		}
+		text = text[:start] + hook + text[stop+len(end):]
 	} else {
 		if len(existing) > 0 && !strings.HasSuffix(text, "\n") {
 			text += "\n"
@@ -135,6 +163,22 @@ func Install(custom string) error {
 		if err := AtomicWrite(header, []byte(text), mode); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// HookInstalled reports whether Gitea's custom header loads the assets. Gitea
+// only reads this template at startup, so a stale page usually means it was
+// never restarted after install.
+func HookInstalled(custom string) error {
+	header := filepath.Join(custom, "templates", "custom", "header.tmpl")
+	body, err := os.ReadFile(header)
+	if err != nil {
+		return errors.New("template hook missing; run the install command")
+	}
+	text := string(body)
+	if strings.Count(text, begin) != 1 || strings.Count(text, end) != 1 || !strings.Contains(text, "gitea-plus/extension.js") {
+		return errors.New("template hook missing; run the install command")
 	}
 	return nil
 }

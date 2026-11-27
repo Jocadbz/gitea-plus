@@ -31,11 +31,24 @@ func TestInstallPreservesHookAndIsIdempotent(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "public", "assets", "gitea-plus", "extension.js")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(header, []byte(legacyHook), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(root); err != nil {
+		t.Fatalf("legacy managed hook was not upgraded: %v", err)
+	}
+	body, err = os.ReadFile(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "extension.js?v=") {
+		t.Fatal("asset URLs were not versioned")
+	}
 	if err := os.WriteFile(header, []byte(begin+"\ncustom conflict\n"+end), 0640); err != nil {
 		t.Fatal(err)
 	}
 	if err := Install(root); err == nil {
-		t.Fatal("conflicting managed block was overwritten")
+		t.Fatal("conflicting user-edited block was overwritten")
 	}
 }
 

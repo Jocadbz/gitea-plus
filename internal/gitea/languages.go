@@ -23,7 +23,7 @@ func (c *Client) Languages(ctx context.Context, login string, repo Repository) (
 	if err != nil {
 		return nil, errors.New("invalid language request")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, errors.New("language data unavailable")
 	}
