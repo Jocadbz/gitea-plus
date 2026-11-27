@@ -11,7 +11,9 @@
   <main class="gp-root">
     <h1>Gitea Plus settings</h1>
     <p>Signed in as <strong>{{.Login}}</strong>. <a href="/user/settings">Native Gitea settings</a></p>
-    <p>For your biography, create a public <code>.profile</code> repository with a root <code>README.md</code>, or edit your existing profile README in Gitea.</p>
+    <p>For your biography, edit <a href="/{{.Login}}/.profile">your existing .profile repository</a>,
+      or <a href="/repo/create">create a public repository</a> named <code>.profile</code>
+      with a root <code>README.md</code>. Gitea renders the README.</p>
     <form id="gp-settings" method="post" action="/-/plus/settings">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="version" value="{{.Version}}">
