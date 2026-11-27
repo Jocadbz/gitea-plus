@@ -203,20 +203,38 @@ func (a *authHandler) me(w http.ResponseWriter, r *http.Request) {
 
 func (a *authHandler) logout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	session, _, err := a.authenticate(r)
+	cookie, err := r.Cookie(auth.CookieName)
 	if err != nil {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
-	if !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.Header.Get("X-CSRF-Token")) {
+	session, err := a.sessions.Get(r.Context(), cookie.Value)
+	if err != nil {
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+		return
+	}
+	csrf := r.Header.Get("X-CSRF-Token")
+	isForm := csrf == ""
+	if isForm {
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		csrf = r.PostForm.Get("csrf")
+	}
+	if !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, csrf) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	cookie, _ := r.Cookie(auth.CookieName)
 	if err := a.sessions.Revoke(r.Context(), cookie.Value); err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	http.SetCookie(w, auth.Cookie("", -1))
-	w.WriteHeader(http.StatusNoContent)
+	if isForm {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

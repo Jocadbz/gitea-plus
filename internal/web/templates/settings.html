@@ -35,6 +35,10 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit">Remove banner</button>
     </form>
+    <form method="post" action="/-/plus/auth/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit">Sign out of Gitea Plus</button>
+    </form>
     <p><a href="/">Return to Gitea</a></p>
   </main>
 </body>

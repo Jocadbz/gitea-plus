@@ -181,4 +181,18 @@ func TestOAuthLoginAndLiveRevalidation(t *testing.T) {
 	if replay.Code != http.StatusBadRequest {
 		t.Fatal("replayed OAuth callback accepted")
 	}
+	logout := httptest.NewRequest("POST", "/-/plus/auth/logout", strings.NewReader(url.Values{"csrf": {meBody.CSRF}}.Encode()))
+	logout.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	logout.Header.Set("Origin", "https://git.example")
+	logout.AddCookie(session)
+	loggedOut := httptest.NewRecorder()
+	h.ServeHTTP(loggedOut, logout)
+	if loggedOut.Code != http.StatusSeeOther {
+		t.Fatalf("logout status %d", loggedOut.Code)
+	}
+	out = httptest.NewRecorder()
+	h.ServeHTTP(out, me)
+	if out.Code != http.StatusUnauthorized {
+		t.Fatalf("logged-out session remained valid: %d", out.Code)
+	}
 }
