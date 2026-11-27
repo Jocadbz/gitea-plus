@@ -1,21 +1,12 @@
-[server]
-listen = "127.0.0.1:3001"
-public_origin = "https://git.jocadbz.xyz"
-base_path = "/-/plus"
-
 [gitea]
 base_url = "http://127.0.0.1:3000"
+custom_dir = "/var/lib/gitea/custom"
 
-[storage]
-database = "/var/lib/gitea-plus/data.db"
-
-[stats]
-max_repositories = 1000
-max_pages_per_repo = 100
-timeout_seconds = 120
-
-# Experimental; omit this section to disable OAuth routes.
-# [oauth]
-# client_id = "REPLACE_ME"
-# client_secret_file = "/etc/gitea-plus/secrets/oauth-client-secret"
-# session_key_file = "/etc/gitea-plus/secrets/session-key"
+# Optional per-user attribution. These addresses and aliases are used only
+# while collecting statistics and are never written to public JSON.
+# Keep this configuration private if it contains private email addresses.
+#
+# [[attribution]]
+# login = "example"
+# emails = ["git-author@example.com"]
+# aliases = ["Example Developer"]

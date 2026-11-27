@@ -2,36 +2,24 @@ package config
 
 import (
 	"fmt"
-	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
-	Server struct {
-		Listen       string `toml:"listen"`
-		PublicOrigin string `toml:"public_origin"`
-		BasePath     string `toml:"base_path"`
-	} `toml:"server"`
 	Gitea struct {
-		BaseURL string `toml:"base_url"`
+		BaseURL   string `toml:"base_url"`
+		CustomDir string `toml:"custom_dir"`
 	} `toml:"gitea"`
-	OAuth struct {
-		ClientID         string `toml:"client_id"`
-		ClientSecretFile string `toml:"client_secret_file"`
-		SessionKeyFile   string `toml:"session_key_file"`
-	} `toml:"oauth"`
-	Storage struct {
-		Database string `toml:"database"`
-	} `toml:"storage"`
-	Stats struct {
-		MaxRepositories int `toml:"max_repositories"`
-		MaxPagesPerRepo int `toml:"max_pages_per_repo"`
-		TimeoutSeconds  int `toml:"timeout_seconds"`
-	} `toml:"stats"`
+	Attribution []struct {
+		Login   string   `toml:"login"`
+		Emails  []string `toml:"emails"`
+		Aliases []string `toml:"aliases"`
+	} `toml:"attribution"`
 }
 
 func Load(path string) (Config, error) {
@@ -40,46 +28,27 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("read config: %w", err)
 	}
-	if keys := md.Undecoded(); len(keys) != 0 {
+	if keys := md.Undecoded(); len(keys) > 0 {
 		return c, fmt.Errorf("unknown configuration keys: %v", keys)
 	}
-	if err := c.Validate(); err != nil {
-		return c, err
+	u, err := url.Parse(c.Gitea.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+		return c, fmt.Errorf("gitea.base_url must be an HTTP(S) origin without a path")
+	}
+	c.Gitea.BaseURL = strings.TrimSuffix(c.Gitea.BaseURL, "/")
+	if !filepath.IsAbs(c.Gitea.CustomDir) || filepath.Clean(c.Gitea.CustomDir) == "/" {
+		return c, fmt.Errorf("gitea.custom_dir must be an absolute directory path")
+	}
+	if info, err := os.Stat(c.Gitea.CustomDir); err != nil || !info.IsDir() {
+		return c, fmt.Errorf("gitea.custom_dir must be an existing directory")
+	}
+	seen := make(map[string]bool)
+	for _, a := range c.Attribution {
+		name := strings.ToLower(strings.TrimSpace(a.Login))
+		if name == "" || name != strings.ToLower(a.Login) || strings.ContainsAny(name, "/\\\x00") || seen[name] {
+			return c, fmt.Errorf("invalid or duplicated attribution login")
+		}
+		seen[name] = true
 	}
 	return c, nil
 }
-
-func (c Config) Validate() error {
-	host, _, err := net.SplitHostPort(c.Server.Listen)
-	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return fmt.Errorf("server.listen must be a loopback IP and port")
-	}
-	u, err := url.Parse(c.Server.PublicOrigin)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("server.public_origin must be an HTTPS origin")
-	}
-	if c.Server.BasePath != "/-/plus" {
-		return fmt.Errorf("only server.base_path /-/plus is currently supported")
-	}
-	u, err = url.Parse(c.Gitea.BaseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return fmt.Errorf("gitea.base_url must be an HTTP(S) origin without a path")
-	}
-	if c.Storage.Database == "" || c.Storage.Database == ":memory:" {
-		return fmt.Errorf("storage.database must be a persistent database path")
-	}
-	if c.OAuth.ClientID != "" || c.OAuth.ClientSecretFile != "" || c.OAuth.SessionKeyFile != "" {
-		if c.OAuth.ClientID == "" || c.OAuth.ClientSecretFile == "" || c.OAuth.SessionKeyFile == "" {
-			return fmt.Errorf("oauth requires client_id, client_secret_file and session_key_file")
-		}
-	}
-	if c.Stats.MaxRepositories < 0 || c.Stats.MaxRepositories > 1000 ||
-		c.Stats.MaxPagesPerRepo < 0 || c.Stats.MaxPagesPerRepo > 100 ||
-		c.Stats.TimeoutSeconds < 0 || c.Stats.TimeoutSeconds > 120 {
-		return fmt.Errorf("stats limits exceed allowed bounds")
-	}
-	return nil
-}
-
-// HTTPTimeout bounds upstream compatibility checks.
-const HTTPTimeout = 10 * time.Second

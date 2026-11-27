@@ -9,15 +9,14 @@ import (
 )
 
 type Commit struct {
-	SHA             string
-	AuthorID        int64
-	AuthorEmail     string
-	AuthorEmailHash []byte
-	AuthorName      string
-	AuthoredAt      time.Time
-	Parents         *int
-	Additions       *int64
-	Deletions       *int64
+	SHA         string
+	AuthorID    int64
+	AuthorEmail string
+	AuthorName  string
+	AuthoredAt  time.Time
+	Parents     *int
+	Additions   *int64
+	Deletions   *int64
 }
 
 type Day struct {

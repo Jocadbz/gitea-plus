@@ -25,15 +25,14 @@ type RepositoryList struct {
 }
 
 // Repositories returns only proven public owned non-fork, non-mirror
-// repositories. A full page budget always means incomplete, even when the
-// actual last page happens to be full. Callers must not publish aggregates
-// from this data without independently revalidating visibility and branches.
-func (c *Client) Repositories(ctx context.Context, user PublicUser, maxPages int) (RepositoryList, error) {
+// repositories. Callers must independently revalidate visibility and branches.
+func (c *Client) Repositories(ctx context.Context, user PublicUser) (RepositoryList, error) {
 	result := RepositoryList{Items: []Repository{}}
-	if user.ID <= 0 || user.Visibility != "public" || user.Login == "" || strings.ContainsAny(user.Login, "/\\") || maxPages < 1 || maxPages > 1000 {
+	if user.ID <= 0 || user.Visibility != "public" || user.Login == "" || strings.ContainsAny(user.Login, "/\\") {
 		return result, errors.New("invalid repository discovery request")
 	}
-	for page := 1; page <= maxPages; page++ {
+	seen := make(map[int64]bool)
+	for page := 1; ; page++ {
 		u := *c.base
 		u.Path = "/api/v1/users/" + user.Login + "/repos"
 		u.RawPath = "/api/v1/users/" + url.PathEscape(user.Login) + "/repos"
@@ -79,6 +78,10 @@ func (c *Client) Repositories(ctx context.Context, user PublicUser, maxPages int
 			if repo.ID <= 0 || repo.Name == "" || repo.Owner.ID != user.ID || repo.Private == nil || repo.Internal == nil || repo.Fork == nil || repo.Mirror == nil || repo.Empty == nil {
 				return result, errors.New("incomplete repository visibility metadata")
 			}
+			if seen[repo.ID] {
+				return result, errors.New("repository pagination repeated an item")
+			}
+			seen[repo.ID] = true
 			if *repo.Private || *repo.Internal || *repo.Fork || *repo.Mirror || strings.EqualFold(repo.Name, ".profile") || strings.EqualFold(repo.Name, ".profile-private") {
 				continue
 			}
@@ -88,5 +91,4 @@ func (c *Client) Repositories(ctx context.Context, user PublicUser, maxPages int
 			result.Items = append(result.Items, Repository{ID: repo.ID, Name: repo.Name, DefaultBranch: repo.DefaultBranch, Empty: *repo.Empty})
 		}
 	}
-	return result, nil
 }

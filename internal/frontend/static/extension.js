@@ -1,19 +1,6 @@
 "use strict";
 
 (() => {
-  const navbar = document.querySelector("#navbar .navbar-left");
-  if (navbar && !navbar.querySelector(".gp-settings-link")) {
-    fetch("/-/plus/api/v1/me", { cache: "no-store" })
-      .then((response) => {
-        if (response.status !== 200 && response.status !== 401) return;
-        const link = document.createElement("a");
-        link.className = "item gp-settings-link";
-        link.href = "/-/plus/settings";
-        link.textContent = "Statistics settings";
-        navbar.append(link);
-      })
-      .catch(() => {});
-  }
   // This marker was observed on the target's personal profile. If Gitea
   // changes its markup, do nothing rather than affecting another page.
   const profile = document.querySelector(".page-content.user.profile");
@@ -29,23 +16,21 @@
     return;
   }
   if (!login || login.includes("/") || login.includes("\\")) return;
-  const pending = document.createElement("p");
-  pending.className = "gp-root gp-stats-pending";
-  pending.setAttribute("role", "status");
-  pending.textContent = "Collecting public statistics…";
-  (bio || card).after(pending);
-  const fetchStats = (attempt) => fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login) + "/stats", { cache: "no-store" })
+  fetch("/assets/gitea-plus/index.json", { cache: "no-store" })
     .then((response) => {
-      if (response.status === 202 && attempt < 60) {
-        return new Promise((resolve) => setTimeout(resolve, 5000)).then(() => fetchStats(attempt + 1));
-      }
-      if (response.status === 202) throw new Error("Statistics unavailable");
       if (!response.ok) throw new Error("Statistics unavailable");
       return response.json();
-    });
-  fetchStats(0)
+    })
+    .then((index) => {
+      const id = index.users && index.users[login.toLowerCase()];
+      if (typeof id !== "string" || !/^[1-9][0-9]*$/.test(id)) throw new Error("Statistics unavailable");
+      return fetch(`/assets/gitea-plus/u-${id}.json`, { cache: "no-store" });
+    })
+    .then((response) => {
+      if (!response.ok) throw new Error("Statistics unavailable");
+      return response.json();
+    })
     .then((data) => {
-      pending.remove();
       if (!data.languages || profile.querySelector(".gp-languages")) return;
       const section = document.createElement("section");
       section.className = "gp-root gp-languages";
@@ -185,5 +170,5 @@
         section.after(activity);
       }
     })
-    .catch(() => { pending.textContent = "Statistics are currently unavailable."; });
+    .catch(() => {});
 })();

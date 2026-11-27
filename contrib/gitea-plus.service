@@ -4,19 +4,16 @@ After=network-online.target gitea.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=oneshot
 User=gitea-plus
 Group=gitea-plus
-StateDirectory=gitea-plus
-StateDirectoryMode=0700
-UMask=0077
-ExecStart=/usr/local/bin/gitea-plus serve --config /etc/gitea-plus/config.toml
-Restart=on-failure
-RestartSec=3s
+UMask=0022
+ExecStart=/usr/local/bin/gitea-plus generate --config /etc/gitea-plus/config.toml
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
+ReadWritePaths=/var/lib/gitea/custom/public/assets/gitea-plus
 ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
@@ -26,7 +23,4 @@ LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
-TimeoutStopSec=30s
-
-[Install]
-WantedBy=multi-user.target
+TimeoutStartSec=infinity

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Gitea Plus public statistics
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=30min
+Unit=gitea-plus.service
+
+[Install]
+WantedBy=timers.target
