@@ -1,12 +1,3 @@
 [gitea]
 base_url = "http://127.0.0.1:3000"
 custom_dir = "/var/lib/gitea/custom"
-
-# Optional per-user attribution. These addresses and aliases are used only
-# while collecting statistics and are never written to public JSON.
-# Keep this configuration private if it contains private email addresses.
-#
-# [[attribution]]
-# login = "example"
-# emails = ["git-author@example.com"]
-# aliases = ["Example Developer"]

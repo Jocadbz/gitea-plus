@@ -28,6 +28,7 @@ type PublicUser struct {
 	Visibility string    `json:"visibility"`
 	Created    time.Time `json:"created"`
 	Email      string    `json:"email"`
+	FullName   string    `json:"full_name"`
 }
 
 // NewPublicClient constructs an anonymous client. Redirects are not followed,

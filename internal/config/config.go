@@ -15,11 +15,6 @@ type Config struct {
 		BaseURL   string `toml:"base_url"`
 		CustomDir string `toml:"custom_dir"`
 	} `toml:"gitea"`
-	Attribution []struct {
-		Login   string   `toml:"login"`
-		Emails  []string `toml:"emails"`
-		Aliases []string `toml:"aliases"`
-	} `toml:"attribution"`
 }
 
 func Load(path string) (Config, error) {
@@ -41,14 +36,6 @@ func Load(path string) (Config, error) {
 	}
 	if info, err := os.Stat(c.Gitea.CustomDir); err != nil || !info.IsDir() {
 		return c, fmt.Errorf("gitea.custom_dir must be an existing directory")
-	}
-	seen := make(map[string]bool)
-	for _, a := range c.Attribution {
-		name := strings.ToLower(strings.TrimSpace(a.Login))
-		if name == "" || name != strings.ToLower(a.Login) || strings.ContainsAny(name, "/\\\x00") || seen[name] {
-			return c, fmt.Errorf("invalid or duplicated attribution login")
-		}
-		seen[name] = true
 	}
 	return c, nil
 }

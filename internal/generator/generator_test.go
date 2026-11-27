@@ -28,7 +28,7 @@ func TestGenerateAndRemovePrivateSources(t *testing.T) {
 				_, _ = w.Write([]byte(`{"ok":true,"data":[]}`))
 			}
 		case "/api/v1/users/alice":
-			_, _ = w.Write([]byte(`{"id":1,"login":"alice","type":"User","visibility":"public","email":"private@example.test"}`))
+			_, _ = w.Write([]byte(`{"id":1,"login":"alice","type":"User","visibility":"public","email":"private@example.test","full_name":"Alice Example"}`))
 		case "/api/v1/users/alice/repos":
 			if r.URL.Query().Get("page") != "1" || private.Load() {
 				_, _ = w.Write([]byte(`[]`))
@@ -45,7 +45,7 @@ func TestGenerateAndRemovePrivateSources(t *testing.T) {
 				_, _ = w.Write([]byte(`[]`))
 			} else {
 				date := time.Now().UTC().Format(time.RFC3339)
-				first := `{"sha":"abc","author":null,"commit":{"author":{"date":"` + date + `","email":"private@example.test","name":"Alice"}},"parents":[],"stats":{"additions":3,"deletions":1}}`
+				first := `{"sha":"abc","author":null,"commit":{"author":{"date":"` + date + `","email":"private@example.test","name":"Alice Example"}},"parents":[],"stats":{"additions":3,"deletions":1}}`
 				if r.URL.Query().Get("limit") == "1" {
 					_, _ = w.Write([]byte("[" + first + "]"))
 				} else {

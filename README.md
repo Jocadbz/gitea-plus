@@ -31,7 +31,7 @@ install -d -m 0750 -o root -g root /etc/gitea-plus
 install -m 0600 -o root -g root config.example.toml /etc/gitea-plus/config.toml
 ```
 
-Edit `/etc/gitea-plus/config.toml` and verify `base_url` and `custom_dir`. Add optional `[[attribution]]` entries if needed. Keep `/etc/gitea-plus/config.toml` private if it contains private email addresses.
+Edit `/etc/gitea-plus/config.toml` and verify `base_url` and `custom_dir`. That is the only configuration; statistics are generated automatically for every public user.
 
 ### 3. Install frontend assets and template hook
 

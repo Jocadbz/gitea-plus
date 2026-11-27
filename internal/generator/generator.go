@@ -83,7 +83,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			failures = append(failures, fmt.Errorf("cannot verify user %d", discovered.ID))
 			continue
 		}
-		data, sources, err := collect(ctx, client, user, cfg)
+		data, sources, err := collect(ctx, client, user)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("cannot collect user %d: %w", user.ID, err))
 			continue
@@ -144,19 +144,15 @@ func clear(dir string) error {
 	return nil
 }
 
-func collect(ctx context.Context, client *gitea.Client, user gitea.PublicUser, cfg config.Config) (result, collected, error) {
+func collect(ctx context.Context, client *gitea.Client, user gitea.PublicUser) (result, collected, error) {
 	listing, err := client.Repositories(ctx, user)
 	if err != nil || !listing.Complete {
 		return result{}, collected{}, errors.New("repository discovery unavailable")
 	}
+	// Attribution requires no per-user setup: use the account's public email
+	// and its public login/full name when Gitea did not link the author.
 	emails := []string{user.Email}
-	aliases := []string{user.Login}
-	for _, entry := range cfg.Attribution {
-		if strings.EqualFold(entry.Login, user.Login) {
-			emails = append(emails, entry.Emails...)
-			aliases = append(aliases, entry.Aliases...)
-		}
-	}
+	aliases := []string{user.Login, user.FullName}
 	var commits []stats.Commit
 	totals := make(map[string]int64)
 	heads := make(map[int64]string)
