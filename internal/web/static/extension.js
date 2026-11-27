@@ -1,46 +1,16 @@
 "use strict";
 
 (() => {
-  const home = document.querySelector("[data-gp-home]");
-  if (home) {
-    fetch("/-/plus/api/v1/landing", { cache: "no-store" })
-      .then((response) => {
-        if (!response.ok) throw new Error("Landing unavailable");
-        return response.json();
-      })
-      .then((data) => {
-        const title = home.querySelector("[data-gp-home-title]");
-        const intro = home.querySelector("[data-gp-home-intro]");
-        const website = home.querySelector("[data-gp-home-website]");
-        if (title && typeof data.title === "string") title.textContent = data.title;
-        if (intro && typeof data.intro === "string") intro.textContent = data.intro;
-        if (website && typeof data.website === "string") {
-          const parsed = new URL(data.website);
-          if (parsed.protocol === "https:") website.href = parsed.href;
-        }
-      })
-      .catch(() => {});
-  }
   const navbar = document.querySelector("#navbar .navbar-left");
   if (navbar && !navbar.querySelector(".gp-settings-link")) {
     fetch("/-/plus/api/v1/me", { cache: "no-store" })
-      .then(async (response) => {
+      .then((response) => {
         if (response.status !== 200 && response.status !== 401) return;
         const link = document.createElement("a");
         link.className = "item gp-settings-link";
         link.href = "/-/plus/settings";
-        link.textContent = "Plus settings";
+        link.textContent = "Statistics settings";
         navbar.append(link);
-        if (response.ok) {
-          const me = await response.json();
-          if (me.is_admin === true) {
-            const admin = document.createElement("a");
-            admin.className = "item gp-admin-link";
-            admin.href = "/-/plus/admin";
-            admin.textContent = "Plus admin";
-            navbar.append(admin);
-          }
-        }
       })
       .catch(() => {});
   }
@@ -50,7 +20,7 @@
   const card = profile && profile.querySelector("#profile-avatar-card");
   const bio = profile && profile.querySelector("#readme_profile");
   const parts = location.pathname.split("/").filter(Boolean);
-  if (!card || parts.length !== 1 || card.querySelector(".gp-account-age")) return;
+  if (!card || parts.length !== 1) return;
 
   let login;
   try {
@@ -59,55 +29,23 @@
     return;
   }
   if (!login || login.includes("/") || login.includes("\\")) return;
-  if (bio && !profile.querySelector(".gp-biography-heading")) {
-    const heading = document.createElement("h2");
-    heading.className = "gp-root gp-biography-heading";
-    heading.textContent = "Biography";
-    bio.before(heading);
-  }
-
-  fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login), { cache: "no-store" })
+  const pending = document.createElement("p");
+  pending.className = "gp-root gp-stats-pending";
+  pending.setAttribute("role", "status");
+  pending.textContent = "Collecting public statistics…";
+  (bio || card).after(pending);
+  const fetchStats = (attempt) => fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login) + "/stats", { cache: "no-store" })
     .then((response) => {
-      if (!response.ok) throw new Error("Profile unavailable");
-      return response.json();
-    })
-    .then((data) => {
-      if (data.banner && typeof data.banner.url === "string" &&
-          data.banner.url.startsWith("/-/plus/api/v1/profiles/") && !profile.querySelector(".gp-banner")) {
-        const banner = document.createElement("img");
-        banner.className = "gp-banner";
-        banner.src = data.banner.url;
-        banner.alt = data.banner.alt || "";
-        const container = profile.querySelector(".ui.container") || card.parentElement;
-        container.prepend(banner);
+      if (response.status === 202 && attempt < 60) {
+        return new Promise((resolve) => setTimeout(resolve, 5000)).then(() => fetchStats(attempt + 1));
       }
-      if (!data.user || !data.user.created_at || card.querySelector(".gp-account-age")) return;
-      const joined = new Date(data.user.created_at);
-      const current = new Date();
-      if (!Number.isFinite(joined.getTime()) || joined > current) return;
-      const days = Math.floor((Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate()) -
-        Date.UTC(joined.getUTCFullYear(), joined.getUTCMonth(), joined.getUTCDate())) / 86400000);
-      const element = document.createElement("div");
-      element.className = "gp-root gp-account-age";
-      if (typeof data.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(data.accent)) {
-        element.style.borderLeft = "3px solid " + data.accent;
-      }
-      const date = document.createElement("time");
-      date.dateTime = joined.toISOString();
-      date.textContent = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(joined);
-      element.append("Joined ", date, ` · ${days} ${days === 1 ? "day" : "days"} here`);
-      card.append(element);
-    })
-    .catch(() => {
-      // The native Gitea profile remains unchanged if Plus is unavailable.
-    });
-
-  fetch("/-/plus/api/v1/profiles/" + encodeURIComponent(login) + "/stats", { cache: "no-store" })
-    .then((response) => {
+      if (response.status === 202) throw new Error("Statistics unavailable");
       if (!response.ok) throw new Error("Statistics unavailable");
       return response.json();
-    })
+    });
+  fetchStats(0)
     .then((data) => {
+      pending.remove();
       if (!data.languages || profile.querySelector(".gp-languages")) return;
       const section = document.createElement("section");
       section.className = "gp-root gp-languages";
@@ -153,6 +91,9 @@
         summary.textContent = `${data.calendar.total} commits in the last 365 UTC days` +
           (data.calendar.status === "partial" ? " (partial history; counts may be incomplete)." : ".");
         activity.append(summary);
+        const attribution = document.createElement("p");
+        attribution.textContent = "Attribution uses the linked account, then matching email, then a matching username or alias. This does not verify signatures or prove authorship.";
+        activity.append(attribution);
         if (data.coverage && data.coverage.unresolved_authors > 0) {
           const warning = document.createElement("p");
           warning.textContent = `${data.coverage.unresolved_authors} commits have unresolved authors and were not counted.`;
@@ -243,24 +184,6 @@
         }
         section.after(activity);
       }
-      if (Array.isArray(data.badges) && data.badges.length > 0) {
-        const sectionBadges = document.createElement("section");
-        sectionBadges.className = "gp-root gp-badges";
-        const headingBadges = document.createElement("h2");
-        headingBadges.textContent = "Achievements";
-        sectionBadges.append(headingBadges);
-        const list = document.createElement("ul");
-        for (const badge of data.badges) {
-          if (typeof badge.title !== "string" || typeof badge.description !== "string") continue;
-          const row = document.createElement("li");
-          row.textContent = badge.title;
-          row.title = badge.description;
-          row.setAttribute("aria-label", `${badge.title}: ${badge.description}`);
-          list.append(row);
-        }
-        sectionBadges.append(list);
-        (profile.querySelector(".gp-activity") || section).after(sectionBadges);
-      }
     })
-    .catch(() => {});
+    .catch(() => { pending.textContent = "Statistics are currently unavailable."; });
 })();

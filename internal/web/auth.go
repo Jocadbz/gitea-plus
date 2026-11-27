@@ -23,12 +23,11 @@ const preCookie = "gp_oauth_binding"
 
 // OAuthConfig must contain values from the operator's trusted configuration.
 type OAuthConfig struct {
-	PublicOrigin      string
-	Upstream          string
-	ClientID          string
-	ClientSecret      string
-	Key               []byte
-	ProvisioningToken string
+	PublicOrigin string
+	Upstream     string
+	ClientID     string
+	ClientSecret string
+	Key          []byte
 }
 
 type authHandler struct {
@@ -116,6 +115,31 @@ func (a *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Refresh verified account emails without storing the addresses themselves.
+	// A failed lookup clears stale verified hashes but does not block login.
+	emails, emailErr := a.upstream.VerifiedEmails(r.Context(), token)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM author_email_hashes WHERE user_id=? AND source='verified'`, identity.ID); err != nil {
+		http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if emailErr == nil {
+		for _, email := range emails {
+			if _, err := tx.ExecContext(r.Context(), `INSERT OR IGNORE INTO author_email_hashes(user_id,email_hash,source) VALUES(?,?,'verified')`, identity.ID, auth.EmailHash(a.config.Key, email)); err != nil {
+				http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	sessionToken, _, err := a.sessions.Create(r.Context(), identity.ID)
 	if err != nil {
 		http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
@@ -163,8 +187,8 @@ func (a *authHandler) exchange(ctx context.Context, code, verifier string) (stri
 	return result.AccessToken, nil
 }
 
-// authenticate always revalidates the account and current admin flag with
-// Gitea. It fails closed if the token, account, or upstream is unavailable.
+// authenticate revalidates the account with Gitea and fails closed if the
+// token, account, or upstream is unavailable.
 func (a *authHandler) authenticate(r *http.Request) (auth.Session, gitea.Identity, error) {
 	cookie, err := r.Cookie(auth.CookieName)
 	if err != nil {
@@ -196,9 +220,8 @@ func (a *authHandler) me(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(struct {
 		ID        int64  `json:"id"`
 		Login     string `json:"login"`
-		IsAdmin   bool   `json:"is_admin"`
 		CSRFToken string `json:"csrf_token"`
-	}{identity.ID, identity.Login, identity.IsAdmin, session.CSRFToken})
+	}{identity.ID, identity.Login, session.CSRFToken})
 }
 
 func (a *authHandler) logout(w http.ResponseWriter, r *http.Request) {

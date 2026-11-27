@@ -24,19 +24,9 @@ type Config struct {
 		ClientSecretFile string `toml:"client_secret_file"`
 		SessionKeyFile   string `toml:"session_key_file"`
 	} `toml:"oauth"`
-	Invites struct {
-		Enabled                     bool   `toml:"enabled"`
-		AdminTokenFile              string `toml:"admin_token_file"`
-		RegistrationPolicyConfirmed bool   `toml:"registration_policy_confirmed"`
-	} `toml:"invites"`
 	Storage struct {
 		Database string `toml:"database"`
 	} `toml:"storage"`
-	Landing struct {
-		Title   string `toml:"title"`
-		Intro   string `toml:"intro"`
-		Website string `toml:"website"`
-	} `toml:"landing"`
 	Stats struct {
 		MaxRepositories int `toml:"max_repositories"`
 		MaxPagesPerRepo int `toml:"max_pages_per_repo"`
@@ -75,12 +65,6 @@ func (c Config) Validate() error {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
 		return fmt.Errorf("gitea.base_url must be an HTTP(S) origin without a path")
 	}
-	if c.Invites.Enabled {
-		ip := net.ParseIP(u.Hostname())
-		if ip == nil || !ip.IsLoopback() || !c.Invites.RegistrationPolicyConfirmed || c.Invites.AdminTokenFile == "" || c.OAuth.ClientID == "" {
-			return fmt.Errorf("invitations require loopback Gitea, OAuth, an admin token file and confirmed registration policy")
-		}
-	}
 	if c.Storage.Database == "" || c.Storage.Database == ":memory:" {
 		return fmt.Errorf("storage.database must be a persistent database path")
 	}
@@ -89,13 +73,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("oauth requires client_id, client_secret_file and session_key_file")
 		}
 	}
-	if c.Landing.Website != "" {
-		u, err := url.Parse(c.Landing.Website)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return fmt.Errorf("landing.website must be an HTTPS URL")
-		}
-	}
-	if c.Stats.MaxRepositories < 0 || c.Stats.MaxRepositories > 100 ||
+	if c.Stats.MaxRepositories < 0 || c.Stats.MaxRepositories > 1000 ||
 		c.Stats.MaxPagesPerRepo < 0 || c.Stats.MaxPagesPerRepo > 100 ||
 		c.Stats.TimeoutSeconds < 0 || c.Stats.TimeoutSeconds > 120 {
 		return fmt.Errorf("stats limits exceed allowed bounds")

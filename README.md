@@ -1,59 +1,56 @@
 # Gitea Plus
 
-Gitea Plus is an **experimental, unfinished** companion. Do not deploy it to
-production yet. OAuth, settings, profile banners, account age, and public
-statistics have initial implementations, but OAuth and frontend integration
-have not been tested against the live instance. Invitation redemption is
-disabled by default and has only been tested against mocks; several
-administration and integration features remain incomplete. See
-`GITEA_PLUS_CODEX_PROMPT.md` for the functional requirements.
-See `docs/operations.md` for the experimental setup and recovery checklist.
-See `docs/api.md` for the routes currently implemented.
+A small Go companion that adds public contribution statistics to Gitea
+profiles: a contribution calendar, repository languages, and weekly additions
+and deletions. Gitea remains untouched; the companion uses its public API,
+SQLite, and embedded JavaScript and CSS.
 
-## Local development
+This is under development and has not been deployed. OAuth and native template
+integration have not been tested on the target server.
 
-Requires Go and access to the pinned Go modules. Create a local config based on
-`config.example.toml`, changing the database to a path in a private writable
-directory. Then:
+## Attribution
+
+For each commit, use Gitea's resolved author account first. If unresolved,
+match a known author email; if still unresolved, match the Git author name
+against the username or a configured alias. Otherwise leave it unattributed.
+Never override a commit linked to another account. These are informal statistics,
+not proof of authorship or signature verification.
+
+An owner can connect using Gitea OAuth to configure one author email and one
+alias. Verified Gitea emails are imported on login; public Gitea email can
+also be used. Private and configured emails are stored only as keyed hashes,
+never returned by the statistics API. Rotating the session key invalidates
+those hashes, so owners must reconnect and re-enter custom emails.
+
+Only public personal profiles and their public owned repositories are read.
+Forks, pull mirrors, and `.profile` are excluded. The first visit queues a
+background scan; recently viewed profiles are refreshed periodically. Unchanged
+repositories reuse an in-memory history cache keyed by their default-branch
+HEAD. The cache is rebuilt on restart and stores keyed email hashes rather than
+email addresses. Data is rechecked for public visibility before it is
+returned. Results can be partial when an API request fails or a scan limit is
+reached. Configure limits in `config.example.toml`.
+
+## Development
 
 ```sh
 go test ./...
+go test -race ./...
 CGO_ENABLED=0 go build -o gitea-plus ./cmd/gitea-plus
-./gitea-plus migrate --config ./config.toml
-./gitea-plus serve --config ./config.toml
 ```
 
-The current server exposes liveness at `/-/plus/healthz`, readiness at
-`/-/plus/readyz`, public profile and statistics endpoints, and embedded
-frontend assets. Readiness checks the direct peer address:
-a loopback reverse proxy must explicitly block public access to that route.
-No template
-hooks are installed. `doctor --config ./config.toml` checks the upstream
-version and selected API routes; it does **not** certify compatibility. The reported Gitea
-version has been verified, but OAuth, registration, and template contracts have
-not been fully verified.
+Copy `config.example.toml` to a local configuration file and set a writable,
+private SQLite path. `./gitea-plus serve --config config.toml` listens only on
+loopback. OAuth is optional; without it, matching uses linked accounts,
+publicly visible email, and username only.
 
-Plus rechecks Gitea identity for authenticated requests. OAuth access tokens
-are encrypted in SQLite and are not refreshed automatically; when one
-expires or is revoked, the user must connect again. Plus logout is separate
-from Gitea logout.
+`./install.sh --plan` is read-only. The installer does not configure or start
+Gitea Plus or change Gitea. Before using `--apply`, review the installer,
+configure a reverse-proxy route for `/-/plus/`, block public access to
+`/-/plus/readyz`, and verify the template hook in `contrib/header.tmpl`.
+Do not deploy without an operator's explicit approval.
 
-Statistics are collected anonymously, on demand, with a configurable scan budget.
-Incomplete histories and missing commit facts are marked partial. Results are
-not cached and are withheld if source visibility changes during collection.
-Large instances or histories may hit the time and page limits.
-The defaults scan at most 10 repositories and three pages per repository in
-25 seconds. Raising the limits increases load and may require a longer proxy
-timeout; incomplete scans remain explicitly marked partial.
-Badges are currently shown with statistics and are therefore suppressed when
-statistics are disabled, even if the separate badge setting is enabled.
-
-Invitations require explicit configuration and a separate administrator token.
-Before enabling them, an operator must verify that native self-registration
-and external auto-provisioning are disabled and that Gitea's administrator
-creation API is compatible with the instance's activation, email, and password
-policies. A supplied email is not proof of mailbox ownership. Gitea Plus never
-enables native registration. A provisioning failure leaves an invitation
-uncertain; inspect Gitea before resolving or revoking it in the admin page.
-See `SECURITY.md`; do not enable this against production until the complete
-flow has been verified in an isolated instance.
+`gitea-plus backup --config CONFIG --output NEW_FILE` creates a consistent
+SQLite backup. Protect database and key backups. The migration history still
+creates or retains some unused tables from earlier development versions for
+compatibility; the application does not use or delete their data.

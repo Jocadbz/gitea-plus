@@ -7,9 +7,10 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
-	"gitea-plus/internal/badges"
+	"gitea-plus/internal/auth"
 	"gitea-plus/internal/gitea"
 	"gitea-plus/internal/stats"
 )
@@ -21,11 +22,6 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		w.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(r.Context(), options.StatsTimeout)
 		defer cancel()
-		enabled, err := featureEnabled(ctx, db, "statistics")
-		if err != nil || !enabled {
-			http.NotFound(w, r)
-			return
-		}
 		user, err := upstream.User(ctx, r.PathValue("login"))
 		if errors.Is(err, gitea.ErrNotPublic) {
 			http.NotFound(w, r)
@@ -35,11 +31,9 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		var visible, badgesVisible bool
-		err = db.QueryRowContext(ctx, `SELECT stats_visible,badges_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &badgesVisible)
-		if errors.Is(err, sql.ErrNoRows) {
-			badgesVisible = true
-		}
+		var visible bool
+		var alias sql.NullString
+		err = db.QueryRowContext(ctx, `SELECT stats_visible,author_alias FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &alias)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
@@ -47,6 +41,29 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		if err == nil && !visible {
 			http.NotFound(w, r)
 			return
+		}
+		emailHashes := make(map[string]struct{})
+		if len(options.EmailKey) == 32 {
+			rows, err := db.QueryContext(ctx, `SELECT email_hash FROM author_email_hashes WHERE user_id=?`, user.ID)
+			if err != nil {
+				http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			for rows.Next() {
+				var hash []byte
+				if err := rows.Scan(&hash); err != nil {
+					rows.Close()
+					http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				emailHashes[string(hash)] = struct{}{}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			rows.Close()
 		}
 		first, err := upstream.Repositories(ctx, user, 20)
 		if err != nil || !first.Complete {
@@ -66,17 +83,56 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		languageMissing := 0
 		languageScanned := 0
 		unresolved := 0
+		emailMatched := 0
+		nameMatched := 0
 		for _, repo := range selected {
 			if repo.Empty {
 				continue
 			}
-			languages, err := upstream.Languages(ctx, user.Login, repo)
-			if err != nil {
+			head, err := upstream.Commits(ctx, user.Login, repo, 1, 1)
+			if err != nil || len(head.Commits) == 0 {
+				activityAvailable = false
+				languagesComplete = false
+				languageMissing++
+				continue
+			}
+			heads[repo.ID] = head.Commits[0].SHA
+			cached, ok := options.repos.get(repo.ID, user.ID, repo.DefaultBranch, heads[repo.ID], options.MaxPagesPerRepo)
+			if !ok {
+				cached = cachedRepo{ownerID: user.ID, branch: repo.DefaultBranch, head: heads[repo.ID], maxPages: options.MaxPagesPerRepo, created: time.Now()}
+				cached.languages, err = upstream.Languages(ctx, user.Login, repo)
+				cached.languageError = err != nil
+				for page := 1; page <= options.MaxPagesPerRepo; page++ {
+					result, err := upstream.Commits(ctx, user.Login, repo, page, 50)
+					if err != nil {
+						activityAvailable = false
+						break
+					}
+					if page == 1 && (len(result.Commits) == 0 || result.Commits[0].SHA != cached.head) {
+						activityAvailable = false
+						break
+					}
+					if len(result.Commits) == 0 {
+						cached.complete = true
+						break
+					}
+					cached.unresolved += result.UnresolvedAuthor
+					for i := range result.Commits {
+						result.Commits[i].AuthorEmailHash = auth.EmailHash(options.EmailKey, result.Commits[i].AuthorEmail)
+						result.Commits[i].AuthorEmail = ""
+					}
+					cached.commits = append(cached.commits, result.Commits...)
+				}
+				if cached.complete && !cached.languageError {
+					options.repos.put(repo.ID, cached)
+				}
+			}
+			if cached.languageError {
 				languagesComplete = false
 				languageMissing++
 			} else {
 				languageScanned++
-				for name, count := range languages {
+				for name, count := range cached.languages {
 					if count > math.MaxInt64-totals[name] {
 						http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 						return
@@ -84,31 +140,37 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 					totals[name] += count
 				}
 			}
-			complete := false
-			for page := 1; page <= options.MaxPagesPerRepo; page++ {
-				result, err := upstream.Commits(ctx, user.Login, repo, page, 50)
-				if err != nil {
-					activityAvailable = false
-					break
+			repoCommits := append([]stats.Commit(nil), cached.commits...)
+			matched := 0
+			publicHash := auth.EmailHash(options.EmailKey, user.Email)
+			for i := range repoCommits {
+				commit := &repoCommits[i]
+				_, saved := emailHashes[string(commit.AuthorEmailHash)]
+				publicMatch := len(commit.AuthorEmailHash) > 0 && len(publicHash) > 0 && string(commit.AuthorEmailHash) == string(publicHash)
+				if commit.AuthorID == 0 && (publicMatch || saved) {
+					commit.AuthorID = user.ID
+					emailMatched++
+					matched++
+				} else if commit.AuthorID == 0 && strings.TrimSpace(commit.AuthorName) != "" &&
+					(strings.EqualFold(strings.TrimSpace(commit.AuthorName), user.Login) ||
+						(alias.Valid && strings.EqualFold(strings.TrimSpace(commit.AuthorName), alias.String))) {
+					commit.AuthorID = user.ID
+					nameMatched++
+					matched++
 				}
-				if page == 1 && len(result.Commits) > 0 {
-					heads[repo.ID] = result.Commits[0].SHA
-				}
-				if len(result.Commits) == 0 {
-					complete = true
-					break
-				}
-				unresolved += result.UnresolvedAuthor
-				commits = append(commits, result.Commits...)
+				commit.AuthorEmailHash = nil
+				commit.AuthorName = ""
 			}
-			if !complete {
+			unresolved += cached.unresolved - matched
+			commits = append(commits, repoCommits...)
+			if !cached.complete {
 				activityComplete = false
 			}
 		}
 		// A second anonymous check prevents publishing a result after a known
 		// visibility, ownership, or default-branch change during collection.
 		again, err := upstream.User(ctx, user.Login)
-		if err != nil || again.ID != user.ID {
+		if err != nil || again.ID != user.ID || !strings.EqualFold(strings.TrimSpace(again.Email), strings.TrimSpace(user.Email)) {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -129,21 +191,9 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 				}
 			}
 		}
-		err = db.QueryRowContext(ctx, `SELECT stats_visible,badges_visible FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &badgesVisible)
-		if errors.Is(err, sql.ErrNoRows) {
-			badgesVisible = true
-		}
-		if (err == nil && !visible) || (err != nil && !errors.Is(err, sql.ErrNoRows)) {
-			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		enabled, err = featureEnabled(ctx, db, "statistics")
-		if err != nil || !enabled {
-			http.NotFound(w, r)
-			return
-		}
-		badgesEnabled, err := featureEnabled(ctx, db, "badges")
-		if err != nil {
+		originalAlias := alias
+		err = db.QueryRowContext(ctx, `SELECT stats_visible,author_alias FROM profiles WHERE user_id=?`, user.ID).Scan(&visible, &alias)
+		if (err == nil && (!visible || alias != originalAlias)) || (err != nil && !errors.Is(err, sql.ErrNoRows)) {
 			http.Error(w, "statistics unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -162,10 +212,8 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 		calendar := map[string]any{"status": "unavailable"}
 		weekly := map[string]any{"status": "unavailable"}
 		overallStatus := "partial"
-		commitCount := 0
 		if activityAvailable {
 			activity := stats.CalculateActivity(time.Now(), user.ID, commits)
-			commitCount = activity.Total
 			status := "ready"
 			if !activityComplete || unresolved > 0 {
 				status = "partial"
@@ -179,18 +227,6 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			}
 			calendar = map[string]any{"status": status, "total": activity.Total, "days": activity.Days}
 			weekly = map[string]any{"status": weeklyStatus, "weeks": activity.Weeks, "missing_commit_stats": activity.MissingDiffStats}
-		}
-		awards := []badges.Badge{}
-		if badgesVisible && badgesEnabled {
-			awards = badges.Evaluate(time.Now(), badges.Facts{
-				RepositoriesComplete: true, RepositoryCount: len(first.Items),
-				CommitsComplete: activityAvailable && activityComplete && unresolved == 0,
-				CommitCount:     commitCount, LanguagesComplete: languagesComplete, Languages: totals,
-				AccountCreated: user.Created,
-			}, nil)
-			if awards == nil {
-				awards = []badges.Badge{}
-			}
 		}
 		languageStatus := "ready"
 		if !languagesComplete {
@@ -208,8 +244,7 @@ func publicStats(db *sql.DB, upstream *gitea.Client, options Options) http.Handl
 			"languages":      languageData,
 			"calendar":       calendar,
 			"weekly":         weekly,
-			"coverage":       map[string]any{"repositories_scanned": len(selected), "repositories_expected": len(first.Items), "history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved},
-			"badges":         awards,
+			"coverage":       map[string]any{"repositories_scanned": len(selected), "repositories_expected": len(first.Items), "history_complete": activityComplete && activityAvailable, "unresolved_authors": unresolved, "email_matched_commits": emailMatched, "name_matched_commits": nameMatched, "attribution": "linked_account_then_email_then_name"},
 		})
 	}
 }

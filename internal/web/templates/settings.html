@@ -3,45 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gitea Plus settings</title>
+  <title>Contribution attribution settings</title>
   <link rel="stylesheet" href="/-/plus/assets/extension.css">
-  <script defer src="/-/plus/assets/settings.js"></script>
 </head>
 <body class="gp-page">
-  <main class="gp-root">
-    <h1>Gitea Plus settings</h1>
-    <p>Signed in as <strong>{{.Login}}</strong>. <a href="/user/settings">Native Gitea settings</a></p>
-    <p>For your biography, edit <a href="/{{.Login}}/.profile">your existing .profile repository</a>,
-      or <a href="/repo/create">create a public repository</a> named <code>.profile</code>
-      with a root <code>README.md</code>. Gitea renders the README.</p>
-    <form id="gp-settings" method="post" action="/-/plus/settings">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="version" value="{{.Version}}">
-      <label for="accent">Accent color (optional; #RRGGBB)</label>
-      <input id="accent" name="accent" type="text" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="{{.Accent}}" autocomplete="off">
-      <label><input name="stats_visible" type="checkbox" {{if .StatsVisible}}checked{{end}}> Show public statistics</label>
-      <label><input name="badges_visible" type="checkbox" {{if .BadgesVisible}}checked{{end}}> Show achievement badges</label>
-      <button type="submit">Save settings</button>
-      <p id="gp-settings-status" role="status" aria-live="polite"></p>
-    </form>
-    <h2>Profile banner</h2>
-    <form method="post" action="/-/plus/api/v1/me/banner" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label for="banner">JPEG or PNG image (up to 6 MiB)</label>
-      <input id="banner" name="image" type="file" accept="image/jpeg,image/png" required>
-      <label for="banner-alt">Alternative text</label>
-      <input id="banner-alt" name="alt" maxlength="200">
-      <button type="submit">Upload banner</button>
-    </form>
-    <form method="post" action="/-/plus/banner/remove">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit">Remove banner</button>
-    </form>
-    <form method="post" action="/-/plus/auth/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit">Sign out of Gitea Plus</button>
-    </form>
-    <p><a href="/">Return to Gitea</a></p>
-  </main>
+<main class="gp-root">
+  <h1>Contribution attribution</h1>
+  <p>Signed in as <strong>{{.Login}}</strong>.</p>
+  <form method="post" action="/-/plus/settings/visibility">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label><input name="visible" type="checkbox" {{if .StatsVisible}}checked{{end}}> Show public statistics</label>
+    <button type="submit">Save visibility</button>
+  </form>
+  <p>Commits are matched by linked Gitea account, then a known email address, then your username or the alias below. These informal matches do not verify signatures or prove authorship.</p>
+  {{if .HasCustomEmail}}<p>A custom Git author email is configured. Enter a new address to replace it, or submit an empty field to remove it.</p>{{end}}
+  <form method="post" action="/-/plus/settings/author-email">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="author-email">Git author email</label>
+    <input id="author-email" name="email" type="email" maxlength="254" autocomplete="off">
+    <button type="submit">Save author email</button>
+  </form>
+  <form method="post" action="/-/plus/settings/author-alias">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="author-alias">Git author name alias (optional)</label>
+    <input id="author-alias" name="alias" maxlength="128" value="{{.AuthorAlias}}" autocomplete="off">
+    <button type="submit">Save author alias</button>
+  </form>
+  <form method="post" action="/-/plus/auth/logout">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Sign out of Gitea Plus</button>
+  </form>
+  <p><a href="/">Return to Gitea</a></p>
+</main>
 </body>
 </html>

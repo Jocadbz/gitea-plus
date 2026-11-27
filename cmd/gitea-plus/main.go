@@ -19,7 +19,6 @@ import (
 
 	"gitea-plus/internal/config"
 	"gitea-plus/internal/gitea"
-	"gitea-plus/internal/invites"
 	"gitea-plus/internal/store"
 	"gitea-plus/internal/web"
 )
@@ -127,16 +126,17 @@ func run(args []string) error {
 		fmt.Println("Migrations applied.")
 		return nil
 	}
-	if _, err := (invites.Store{DB: db}).RecoverInterrupted(context.Background()); err != nil {
-		return fmt.Errorf("recover interrupted invitations: %w", err)
-	}
 	upstream, err := gitea.NewPublicClient(c.Gitea.BaseURL)
 	if err != nil {
 		return err
 	}
-	landing := web.Landing{Title: c.Landing.Title, Intro: c.Landing.Intro, Website: c.Landing.Website, InvitesEnabled: c.Invites.Enabled}
-	options := web.Options{Landing: landing, MaxRepositories: c.Stats.MaxRepositories, MaxPagesPerRepo: c.Stats.MaxPagesPerRepo, StatsTimeout: time.Duration(c.Stats.TimeoutSeconds) * time.Second}
-	handler := web.HandlerWithOptions(db, upstream, options)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	options := web.Options{MaxRepositories: c.Stats.MaxRepositories, MaxPagesPerRepo: c.Stats.MaxPagesPerRepo, StatsTimeout: time.Duration(c.Stats.TimeoutSeconds) * time.Second, Background: ctx}
+	if options.StatsTimeout == 0 {
+		options.StatsTimeout = 120 * time.Second
+	}
+	var handler http.Handler
 	if c.OAuth.ClientID != "" {
 		secret, err := os.ReadFile(c.OAuth.ClientSecretFile)
 		if err != nil {
@@ -146,23 +146,16 @@ func run(args []string) error {
 		if err != nil || len(key) != 32 || len(strings.TrimSpace(string(secret))) == 0 {
 			return errors.New("invalid OAuth secret or session key file")
 		}
-		provisioningToken := ""
-		if c.Invites.Enabled {
-			token, err := os.ReadFile(c.Invites.AdminTokenFile)
-			if err != nil || strings.TrimSpace(string(token)) == "" {
-				return errors.New("invalid provisioning token file")
-			}
-			provisioningToken = strings.TrimSpace(string(token))
-		}
 		handler, err = web.HandlerWithOAuth(db, upstream, web.OAuthConfig{
 			PublicOrigin: strings.TrimSuffix(c.Server.PublicOrigin, "/"),
 			Upstream:     strings.TrimSuffix(c.Gitea.BaseURL, "/"),
 			ClientID:     c.OAuth.ClientID, ClientSecret: strings.TrimSpace(string(secret)), Key: key,
-			ProvisioningToken: provisioningToken,
 		}, options)
 		if err != nil {
 			return err
 		}
+	} else {
+		handler = web.HandlerWithOptions(db, upstream, options)
 	}
 	writeTimeout := 30 * time.Second
 	if options.StatsTimeout+5*time.Second > writeTimeout {
@@ -174,8 +167,6 @@ func run(args []string) error {
 		WriteTimeout: writeTimeout, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if err := store.Cleanup(ctx, db, time.Now()); err != nil {
 		return fmt.Errorf("clean expired data: %w", err)
 	}
@@ -251,11 +242,6 @@ func doctor(c config.Config) error {
 	for _, route := range []string{"/user", "/users/{username}", "/users/{username}/repos", "/repos/{owner}/{repo}/commits", "/repos/{owner}/{repo}/languages"} {
 		if _, ok := schema.Paths[route]["get"]; !ok {
 			return fmt.Errorf("required Gitea API route missing: GET %s", route)
-		}
-	}
-	if c.Invites.Enabled {
-		if _, ok := schema.Paths["/admin/users"]["post"]; !ok {
-			return errors.New("required Gitea API route missing: POST /admin/users")
 		}
 	}
 	fmt.Println("Required API routes are present in the schema.")

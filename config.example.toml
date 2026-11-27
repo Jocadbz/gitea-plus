@@ -9,26 +9,13 @@ base_url = "http://127.0.0.1:3000"
 [storage]
 database = "/var/lib/gitea-plus/data.db"
 
-[landing]
-title = "jocadbz // git"
-intro = "Personal Git hosting, projects and experiments."
-website = "https://jocadbz.xyz"
-
 [stats]
-max_repositories = 10
-max_pages_per_repo = 3
-timeout_seconds = 25
+max_repositories = 1000
+max_pages_per_repo = 100
+timeout_seconds = 120
 
 # Experimental; omit this section to disable OAuth routes.
 # [oauth]
 # client_id = "REPLACE_ME"
 # client_secret_file = "/etc/gitea-plus/secrets/oauth-client-secret"
 # session_key_file = "/etc/gitea-plus/secrets/session-key"
-
-# Disabled by default. Enable only after verifying that native registration and
-# external auto-provisioning are disabled, and that admin-created users follow
-# the instance's activation and password policies.
-# [invites]
-# enabled = true
-# registration_policy_confirmed = true
-# admin_token_file = "/etc/gitea-plus/secrets/provisioning-token"

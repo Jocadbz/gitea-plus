@@ -7,17 +7,6 @@
   font-family: Verdana, Arial, sans-serif;
   line-height: 1.6;
 }
-.gp-root.gp-account-age {
-  margin: 0;
-  padding: .6rem 1rem;
-  font-size: .9rem;
-}
-.page-content.user.profile .gp-banner {
-  display: block;
-  width: 100%;
-  height: 180px;
-  object-fit: cover;
-}
 .gp-root.gp-languages {
   margin: 1rem 0;
   border: 1px solid #2b3b4c;
@@ -26,11 +15,6 @@
 .gp-root.gp-languages h2 {
   font-size: 1rem;
   margin: 0;
-}
-.gp-root.gp-biography-heading {
-  margin: 1rem 0 .5rem;
-  padding: 0;
-  font-size: 1.1rem;
 }
 .gp-root.gp-activity {
   margin: 1rem 0;
@@ -93,9 +77,6 @@
   outline-offset: 2px;
 }
 @media (max-width: 480px) {
-  .page-content.user.profile .gp-banner {
-    height: 120px;
-  }
   .gp-root {
     padding: .75rem;
   }

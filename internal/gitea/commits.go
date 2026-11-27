@@ -57,7 +57,9 @@ func (c *Client) Commits(ctx context.Context, login string, repo Repository, pag
 		} `json:"author"`
 		Commit struct {
 			Author struct {
-				Date time.Time `json:"date"`
+				Date  time.Time `json:"date"`
+				Email string    `json:"email"`
+				Name  string    `json:"name"`
 			} `json:"author"`
 		} `json:"commit"`
 		Parents *[]json.RawMessage `json:"parents"`
@@ -73,7 +75,7 @@ func (c *Client) Commits(ctx context.Context, login string, repo Repository, pag
 		if item.SHA == "" || item.Commit.Author.Date.IsZero() {
 			return CommitPage{}, errors.New("missing commit data")
 		}
-		fact := stats.Commit{SHA: item.SHA, AuthoredAt: item.Commit.Author.Date}
+		fact := stats.Commit{SHA: item.SHA, AuthoredAt: item.Commit.Author.Date, AuthorEmail: item.Commit.Author.Email, AuthorName: item.Commit.Author.Name}
 		if item.Author == nil || item.Author.ID <= 0 {
 			result.UnresolvedAuthor++
 		} else {

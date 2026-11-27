@@ -1,16 +1,16 @@
 package web
 
 import (
-	"encoding/json"
-	"errors"
+	"database/sql"
 	"html/template"
-	"io"
-	"mime"
 	"net/http"
-	"strconv"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gitea-plus/internal/auth"
-	"gitea-plus/internal/profiles"
 )
 
 func (a *authHandler) settingsPage(w http.ResponseWriter, r *http.Request) {
@@ -21,8 +21,7 @@ func (a *authHandler) settingsPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/-/plus/auth/login?return=/-/plus/settings", http.StatusSeeOther)
 		return
 	}
-	settings, err := (profiles.SettingsStore{DB: a.db}).Ensure(r.Context(), identity.ID)
-	if err != nil {
+	if _, err := a.db.ExecContext(r.Context(), `INSERT INTO profiles(user_id,updated_at) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING`, identity.ID, time.Now().UTC().Unix()); err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -31,22 +30,23 @@ func (a *authHandler) settingsPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	accent := ""
-	if settings.Accent != nil {
-		accent = *settings.Accent
+	var customEmail, statsVisible bool
+	var alias sql.NullString
+	if err := a.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM author_email_hashes WHERE user_id=? AND source='custom'), author_alias, stats_visible FROM profiles WHERE user_id=?`, identity.ID, identity.ID).Scan(&customEmail, &alias, &statsVisible); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = tmpl.Execute(w, struct {
-		Login         string
-		Accent        string
-		StatsVisible  bool
-		BadgesVisible bool
-		CSRF          string
-		Version       int64
-	}{identity.Login, accent, settings.StatsVisible, settings.BadgesVisible, session.CSRFToken, settings.Version})
+		Login          string
+		CSRF           string
+		HasCustomEmail bool
+		AuthorAlias    string
+		StatsVisible   bool
+	}{identity.Login, session.CSRFToken, customEmail, alias.String, statsVisible})
 }
 
-func (a *authHandler) settingsForm(w http.ResponseWriter, r *http.Request) {
+func (a *authHandler) visibility(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	session, identity, err := a.authenticate(r)
 	if err != nil {
@@ -58,102 +58,81 @@ func (a *authHandler) settingsForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	version, err := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
-	value := r.PostForm.Get("accent")
-	var accent *string
-	if value != "" {
-		accent = &value
-	}
-	if err != nil || version <= 0 || (accent != nil && !profiles.ValidAccent(*accent)) {
-		http.Error(w, "invalid settings", http.StatusUnprocessableEntity)
-		return
-	}
-	_, err = (profiles.SettingsStore{DB: a.db}).Update(r.Context(), profiles.Settings{
-		UserID: identity.ID, Accent: accent, StatsVisible: r.PostForm.Get("stats_visible") == "on",
-		BadgesVisible: r.PostForm.Get("badges_visible") == "on", Version: version,
-	})
-	if errors.Is(err, profiles.ErrConflict) {
-		http.Error(w, "settings conflict", http.StatusConflict)
-		return
-	}
-	if err != nil {
+	visible := r.PostForm.Get("visible") == "on"
+	if _, err := a.db.ExecContext(r.Context(), `INSERT INTO profiles(user_id,updated_at,stats_visible) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET stats_visible=excluded.stats_visible,updated_at=excluded.updated_at`, identity.ID, time.Now().UTC().Unix(), visible); err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	http.Redirect(w, r, "/-/plus/settings", http.StatusSeeOther)
 }
 
-type settingsDTO struct {
-	Accent        *string `json:"accent"`
-	StatsVisible  bool    `json:"stats_visible"`
-	BadgesVisible bool    `json:"badges_visible"`
-	Version       int64   `json:"version"`
-}
-
-func settingsResponse(p profiles.Settings) settingsDTO {
-	return settingsDTO{Accent: p.Accent, StatsVisible: p.StatsVisible, BadgesVisible: p.BadgesVisible, Version: p.Version}
-}
-
-func (a *authHandler) settings(w http.ResponseWriter, r *http.Request) {
+func (a *authHandler) authorAlias(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	session, identity, err := a.authenticate(r)
 	if err != nil {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
-	if r.Method == http.MethodPatch {
-		if !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.Header.Get("X-CSRF-Token")) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			http.Error(w, "JSON required", http.StatusUnsupportedMediaType)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		var input struct {
-			Accent        json.RawMessage `json:"accent"`
-			StatsVisible  *bool           `json:"stats_visible"`
-			BadgesVisible *bool           `json:"badges_visible"`
-			Version       *int64          `json:"version"`
-		}
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil {
-			http.Error(w, "invalid settings", http.StatusBadRequest)
-			return
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			http.Error(w, "invalid settings", http.StatusBadRequest)
-			return
-		}
-		var accent *string
-		if len(input.Accent) == 0 || json.Unmarshal(input.Accent, &accent) != nil || input.Version == nil || *input.Version <= 0 || input.StatsVisible == nil || input.BadgesVisible == nil || (accent != nil && !profiles.ValidAccent(*accent)) {
-			http.Error(w, "invalid settings", http.StatusUnprocessableEntity)
-			return
-		}
-		updated, err := (profiles.SettingsStore{DB: a.db}).Update(r.Context(), profiles.Settings{
-			UserID: identity.ID, Accent: accent, StatsVisible: *input.StatsVisible,
-			BadgesVisible: *input.BadgesVisible, Version: *input.Version,
-		})
-		if errors.Is(err, profiles.ErrConflict) {
-			http.Error(w, "settings conflict", http.StatusConflict)
-			return
-		}
-		if err != nil {
-			http.Error(w, "unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(settingsResponse(updated))
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.PostForm.Get("csrf")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	settings, err := (profiles.SettingsStore{DB: a.db}).Ensure(r.Context(), identity.ID)
+	alias := strings.TrimSpace(r.PostForm.Get("alias"))
+	if !utf8.ValidString(alias) || utf8.RuneCountInString(alias) > 128 || strings.IndexFunc(alias, unicode.IsControl) >= 0 {
+		http.Error(w, "invalid alias", http.StatusUnprocessableEntity)
+		return
+	}
+	var value any
+	if alias != "" {
+		value = alias
+	}
+	if _, err := a.db.ExecContext(r.Context(), `INSERT INTO profiles(user_id,updated_at,author_alias) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET author_alias=excluded.author_alias,updated_at=excluded.updated_at`, identity.ID, time.Now().UTC().Unix(), value); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, "/-/plus/settings", http.StatusSeeOther)
+}
+
+func (a *authHandler) authorEmail(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	session, identity, err := a.authenticate(r)
+	if err != nil {
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || !auth.CheckCSRF(r, a.config.PublicOrigin, session.CSRFToken, r.PostForm.Get("csrf")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	email := strings.TrimSpace(r.PostForm.Get("email"))
+	if email != "" {
+		address, err := mail.ParseAddress(email)
+		if err != nil || address.Address != email || len(email) > 254 {
+			http.Error(w, "invalid email", http.StatusUnprocessableEntity)
+			return
+		}
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(settingsResponse(settings))
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM author_email_hashes WHERE user_id=? AND source='custom'`, identity.ID); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if email != "" {
+		if _, err := tx.ExecContext(r.Context(), `INSERT INTO author_email_hashes(user_id,email_hash,source) VALUES(?,?,'custom')`, identity.ID, auth.EmailHash(a.config.Key, email)); err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, "/-/plus/settings", http.StatusSeeOther)
 }
