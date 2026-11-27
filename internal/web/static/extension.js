@@ -78,7 +78,8 @@
         banner.className = "gp-banner";
         banner.src = data.banner.url;
         banner.alt = data.banner.alt || "";
-        card.before(banner);
+        const container = profile.querySelector(".ui.container") || card.parentElement;
+        container.prepend(banner);
       }
       if (!data.user || !data.user.created_at || card.querySelector(".gp-account-age")) return;
       const joined = new Date(data.user.created_at);
